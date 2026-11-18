@@ -522,7 +522,7 @@ private struct TranscriptionPage: View {
                     .buttonStyle(.monoLink)
                 }
             }
-            SettingsSection("Audio", note: "On speakers your mic also hears the other side. This removes the speaker audio from your mic. Headphones don't need it.") {
+            SettingsSection("Audio", note: "On speakers your mic also hears the other side. This removes the speaker audio from your mic. Headphones don't need it. It stays off while a call app uses your mic.") {
                 SettingToggle("Cancel speaker echo", isOn: $cancelEcho)
                     .onChange(of: cancelEcho) { Settings.cancelEcho = cancelEcho }
             }

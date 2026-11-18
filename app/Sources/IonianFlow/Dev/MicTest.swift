@@ -133,3 +133,43 @@ func runEchoTest(clip: String) {
     }
     try? out.write(toFile: "/tmp/ionian-flow-echotest.txt", atomically: true, encoding: .utf8)
 }
+
+/// `IonianFlow --echoguardtest SECS -transcriptsFolder DIR`: starts transcription for SECS seconds on an
+/// engine that does nothing and prints, twice a second, whether the mic runs through voice processing.
+/// Silent. Run a second process that records the mic before or during it: voice processing must be off
+/// for as long as that process records, and that process must get its audio at once (Transcriber.watchForCallApps).
+/// `-cancelEcho NO` gives the headphones case.
+func runEchoGuardTest(seconds: Double) {
+    final class NoEngine: SpeechEngine {
+        var onEvent: (EngineEvent) -> Void = { _ in }
+        var isReady = true
+        var capabilities: EngineCapabilities = []
+        private var n = 0
+        func start() {}
+        func stop() {}
+        func beginSession(_ o: SessionOptions) -> SessionID { n += 1; return SessionID(channel: o.channel, n: n) }
+        func push(_ s: SessionID, pcm: Data) {}
+        func cut(_ s: SessionID, at sample: Int) {}
+        func end(_ s: SessionID) {}
+        func cancel(_ s: SessionID) {}
+        func reloadVocabulary() {}
+        func polish(id: Int, text: String, before: String) {}
+        func summarize(id: Int, transcript: String, tags: [String]) {}
+    }
+    Settings.registerDefaults()
+    setvbuf(stdout, nil, _IOLBF, 0)
+    let t = Transcriber(engine: NoEngine(), mic: AudioCapture())
+    let t0 = Date()
+    func line() {
+        print(String(format: "%5.1f   FLOW voice processing %@, mic in use elsewhere %@, mic level %.4f", Date().timeIntervalSince(t0),
+                     t.model.cancellingEcho ? "ON " : "off", AudioDevices.micInUseElsewhere() ? "yes" : "no ", t.model.level))
+    }
+    do { try t.start() } catch { print("start failed: \(error.localizedDescription)"); return }
+    line()
+    while Date().timeIntervalSince(t0) < seconds {
+        RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+        line()
+    }
+    t.stop()
+    print(String(format: "%5.1f   FLOW stopped", Date().timeIntervalSince(t0)))
+}

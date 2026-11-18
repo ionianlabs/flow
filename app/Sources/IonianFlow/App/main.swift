@@ -770,6 +770,11 @@ if let i = CommandLine.arguments.firstIndex(of: "--transcribetest") {
     runTranscribeTest(Array(CommandLine.arguments.dropFirst(i + 1)))
 }
 
+if let i = CommandLine.arguments.firstIndex(of: "--echoguardtest"), i + 1 < CommandLine.arguments.count {
+    runEchoGuardTest(seconds: Double(CommandLine.arguments[i + 1]) ?? 10)
+    exit(0)
+}
+
 if CommandLine.arguments.contains("--systemaudiotest") {
     runSystemAudioTest()
     exit(0)

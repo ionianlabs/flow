@@ -24,6 +24,7 @@ final class SystemAudioCapture {
     private var lastRebuild: UInt64 = 0
     private var watchdog: DispatchSourceTimer?
     private var outputListener: AudioObjectPropertyListenerBlock?
+    private var paused = false  // on main
     private var outputAddress = address(kAudioHardwarePropertyDefaultOutputDevice)
 
     func start() throws {
@@ -48,6 +49,7 @@ final class SystemAudioCapture {
     func stop() {
         watchdog?.cancel()
         watchdog = nil
+        paused = false
         if let outputListener {
             AudioObjectRemovePropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &outputAddress, .main, outputListener)
         }
@@ -82,9 +84,23 @@ final class SystemAudioCapture {
         }
     }
 
+    /// On main: takes the tap down without ending the stream; the gap becomes silence, so the timeline holds.
+    func pause() {
+        guard watchdog != nil, !paused else { return }
+        paused = true
+        teardown()
+    }
+
+    /// On main: brings the tap back after pause().
+    func resume() {
+        guard paused else { return }
+        paused = false
+        rebuild("resumed")
+    }
+
     /// On main, like start() and stop().
     private func rebuild(_ why: String) {
-        guard watchdog != nil else { return }
+        guard watchdog != nil, !paused else { return }
         NSLog("Ionian Flow: rebuilding the system audio tap (%@)", why)
         teardown()
         do { try build() } catch { NSLog("Ionian Flow: system audio rebuild failed: %@", error.localizedDescription) }

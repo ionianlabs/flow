@@ -147,6 +147,7 @@ final class Transcriber {
     private var nextID = 1
     private var polishing: Set<Int> = []
     private var finishTimeout: DispatchWorkItem?
+    private var callWatch: DispatchSourceTimer?
     let finalPass = FinalPass()
     private var summaryID = 0
     private var pendingSummaries: [Int: URL] = [:]  // summary request -> its transcript file
@@ -176,7 +177,8 @@ final class Transcriber {
         mic.onLevel = { [model] level in
             DispatchQueue.main.async { model.level = 0.5 * model.level + 0.5 * level }
         }
-        model.cancellingEcho = Settings.cancelEcho && AudioDevices.outputIsSpeakers()
+        model.cancellingEcho = AudioDevices.mayCancelEcho(
+            setting: Settings.cancelEcho, speakers: AudioDevices.outputIsSpeakers(), micInUseElsewhere: AudioDevices.micInUseElsewhere())
         try mic.begin(device: AudioDevices.resolve(Settings.microphone), cancelEcho: model.cancellingEcho)
         isActive = true
         begin(you)
@@ -195,13 +197,63 @@ final class Transcriber {
             model.notice = "System audio is unavailable. Only your mic is transcribed."
             closeSession(them, cancel: true)
         }
+        watchForCallApps()
         save()
+    }
+
+    /// Steps aside whenever another app opens a mic (a call starts after transcription did). Two things of
+    /// ours get in a call app's way, both measured with a second process recording the mic:
+    ///  - voice processing switches the mic to its raw 3-channel layout for every app (AudioDevices.micInUseElsewhere);
+    ///  - the system audio tap, while nothing plays, blocks the other app's mic start for seconds.
+    /// So the tap pauses and voice processing ends for good; both resume a moment later, the mic without it.
+    private func watchForCallApps() {
+        var inUse = AudioDevices.micInUseElsewhere()
+        let timer = DispatchSource.makeTimerSource(queue: .main)
+        timer.schedule(deadline: .now() + 0.25, repeating: 0.25)
+        timer.setEventHandler { [weak self] in
+            guard let self, self.isActive else { return }
+            let now = AudioDevices.micInUseElsewhere()
+            defer { inUse = now }
+            guard now, !inUse else { return }
+            let echo = self.model.cancellingEcho
+            NSLog("Ionian Flow: another app opened a mic, stepping aside%@", echo ? ", echo cancellation off" : "")
+            self.system.pause()
+            // Release the mic before reopening it: reopening at once hangs in CoreAudio while the device switches layout.
+            if echo {
+                self.model.cancellingEcho = false
+                self.mic.shutdown()
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.settleSeconds) { [weak self] in
+                guard let self, self.isActive, self.callWatch === timer else { return }  // still the same transcription
+                if echo { self.restartMic(triesLeft: 3) }
+                self.system.resume()
+            }
+        }
+        timer.resume()
+        callWatch = timer
+    }
+
+    private static let settleSeconds = 1.0
+
+    private func restartMic(triesLeft: Int) {
+        do {
+            try mic.begin(device: AudioDevices.resolve(Settings.microphone), cancelEcho: false)
+        } catch {
+            NSLog("Ionian Flow: mic restart failed: %@", error.localizedDescription)
+            guard triesLeft > 1 else { return model.notice = "Your mic stopped. Stop and start transcription again." }
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.settleSeconds) { [weak self] in
+                guard let self, self.isActive else { return }
+                self.restartMic(triesLeft: triesLeft - 1)
+            }
+        }
     }
 
     /// Stops capturing; the panel shows "Finishing…" until the last finals and polishes are in.
     func stop() {
         guard isActive else { return }
         isActive = false
+        callWatch?.cancel()
+        callWatch = nil
         mic.onAudio = { _ in }
         mic.onLevel = { _ in }
         mic.finish()

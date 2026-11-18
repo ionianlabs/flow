@@ -69,6 +69,28 @@ enum AudioDevices {
         }
     }
 
+    /// True when a process other than this one is recording from a mic right now: a call app.
+    ///
+    /// Voice processing must stay off then. It switches the built-in mic to its raw 3-channel layout
+    /// for every app, not just ours: measured with a second process, the mic a call app records drops
+    /// from 1 channel at -20 dBFS to 3 channels at -47 dBFS, in either start order, until voice
+    /// processing stops. In a Teams call that made the user inaudible.
+    static func micInUseElsewhere() -> Bool {
+        let system = AudioObjectID(kAudioObjectSystemObject)
+        var addr = address(kAudioHardwarePropertyProcessObjectList)
+        var size: UInt32 = 0
+        guard AudioObjectGetPropertyDataSize(system, &addr, 0, nil, &size) == noErr, size > 0 else { return false }
+        var ids = [AudioObjectID](repeating: 0, count: Int(size) / MemoryLayout<AudioObjectID>.size)
+        guard AudioObjectGetPropertyData(system, &addr, 0, nil, &size, &ids) == noErr else { return false }
+        let own = UInt32(getpid())
+        return ids.contains { uint32($0, kAudioProcessPropertyIsRunningInput) == 1 && uint32($0, kAudioProcessPropertyPID) != own }
+    }
+
+    /// Whether the mic may run through macOS voice processing (echo cancellation).
+    static func mayCancelEcho(setting: Bool, speakers: Bool, micInUseElsewhere: Bool) -> Bool {
+        setting && speakers && !micInUseElsewhere
+    }
+
     // MARK: - CoreAudio helpers
 
     private static func address(_ selector: AudioObjectPropertySelector,

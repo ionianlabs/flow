@@ -33,6 +33,7 @@ final class AudioCapture {
     /// Start delivering audio from `device` (nil = system default input).
     /// `cancelEcho` turns on macOS voice processing, which removes what the speakers play from the
     /// mic signal (any app's audio, not just ours). Only the default-device path supports it.
+    /// Never while another app records: it degrades the mic for every app (AudioDevices.micInUseElsewhere).
     func begin(device: AudioInputDevice?, cancelEcho: Bool = false) throws {
         coolDown?.cancel()
         // The default device takes the AVAudioEngine path even when picked explicitly.

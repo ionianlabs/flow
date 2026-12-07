@@ -14,6 +14,7 @@ extension IonianFlowTests {
 
     static let foundLead = "Your Ionian Brain was found. Ionian Flow learns the names and terms in your notes. The notes are only read. Nothing leaves your Mac."
     static let generalLead = "Optional. Ionian Flow learns the names and terms in your notes. The notes are only read. Nothing leaves your Mac."
+    static let noBrainLead = "Optional. An Ionian Brain is a folder of notes that you and your AI agents share. Connect yours and Ionian Flow learns your words."
     static let awareLine = "Aware can propose to-dos from your meetings. You switch it on later, on its own page."
     static let plainLine = "Words are learned from this folder. Aware needs an Ionian Brain."
 
@@ -99,15 +100,62 @@ extension IonianFlowTests {
         #expect(m.lines == [Self.plainLine])
     }
 
-    @Test func f1_12_noBrainListsVaultsWithNothingSelected() {
+    // F2.1 replaces F1.12 (spec: "F2.1 replaces this scenario once F2 ships"): with no brain the list is collapsed, with the no-brain lead and three links.
+    @Test func f2_1_noBrainIsCollapsedWithTheNoBrainLeadAndThreeLinks() {
         let m = BrainStepModel.make(Self.input(found: nil, vaults: Self.vaults))
-        #expect(m.rows.map(\.title) == ["Notes", "Journal"])
-        #expect(m.rows.allSatisfy { !$0.selected })
-        #expect(m.lead == Self.generalLead)
+        #expect(m.rows.isEmpty)
+        #expect(m.lead == Self.noBrainLead)
+        #expect(m.links == [.chooseYourBrain, .getBrain, .useAnotherFolder])
+        #expect(m.links.map(\.title) == ["Choose your brain ›", "Get Ionian Brain ↗", "Use another folder ›"])
+    }
+
+    @Test func f2_2_noBrainPrimaryIsSkipWithoutSkipLink() {
+        let m = BrainStepModel.make(Self.input(found: nil, vaults: Self.vaults))
         #expect(m.primaryTitle == "Skip")
         #expect(m.primaryAction == .next)
         #expect(!m.showsSkip)
+    }
+
+    @Test func f2_3_getBrainLinkUsesTheAwareConstants() {
+        #expect(BrainStepModel.Link.getBrain.title == AwareApp.getBrainTitle)
+        #expect(BrainStepModel.Link.getBrain.url == AwareApp.getBrainURL)
+        #expect(BrainStepModel.Link.chooseYourBrain.url == nil)
+    }
+
+    @Test func f2_4_pickedBrainWithNoBrainFoundIsSelectedWithoutBadge() {
+        let m = BrainStepModel.make(Self.input(found: nil, vaults: Self.vaults, selected: Self.work, picked: Self.work))
+        #expect(m.rows.first { $0.url == Self.work } == .init(url: Self.work, title: "work", detail: "~/Notes/work", badge: nil, selected: true))
+        #expect(m.primaryTitle == "Connect")
+        #expect(m.primaryAction == .connect(Self.work))
+        #expect(m.lead == Self.generalLead)
+    }
+
+    @Test func f2_5_connectingThePickedBrainConnectsOnce() {
+        var connected: [URL] = [], next = 0
+        let m = BrainStepModel.make(Self.input(found: nil, selected: Self.work, picked: Self.work))
+        _ = BrainStepModel.perform(m.primaryAction, isReadable: { _ in true }, connectVault: { connected.append($0) }, goNext: { next += 1 })
+        #expect(connected == [Self.work])
+        #expect(next == 1)
+    }
+
+    @Test func f2_7_aVaultThatIsABrainHidesTheBrainLinks() {
+        let work = VaultSweeper.Vault(name: "Work", url: Self.work)
+        let m = BrainStepModel.make(Self.input(found: nil, vaults: [work], expanded: true))
+        #expect(m.rows.map(\.title) == ["Work"])
         #expect(m.links == [.chooseFolder])
+    }
+
+    @Test func noBrainLinksStayWhileNoRowIsABrain() {
+        let m = BrainStepModel.make(Self.input(found: nil, vaults: Self.vaults, expanded: true))
+        #expect(m.rows.map(\.title) == ["Notes", "Journal"])
+        #expect(m.links == [.chooseYourBrain, .getBrain, .chooseFolder])
+    }
+
+    @Test func f2_pickerAsksForTheBrainFolder() {
+        let t = PickerTexts.brain
+        #expect(t.title == "Choose your brain")
+        #expect(t.message == "Pick the folder of your Ionian Brain. Ionian Flow only reads it.")
+        #expect(t.prompt == "Choose")
     }
 
     @Test func f1_13_pickedBrainIsASelectedRowWithoutBadge() {

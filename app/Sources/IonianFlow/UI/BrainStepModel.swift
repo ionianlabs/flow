@@ -31,13 +31,20 @@ struct BrainStepModel {
     enum Link: Hashable {
         case useAnotherFolder
         case chooseFolder
+        case chooseYourBrain
+        case getBrain
 
         var title: String {
             switch self {
             case .useAnotherFolder: return "Use another folder ›"
             case .chooseFolder: return "Choose a folder ›"
+            case .chooseYourBrain: return "Choose your brain ›"
+            case .getBrain: return AwareApp.getBrainTitle
             }
         }
+
+        /// The page a link opens in the browser, for the links that open one.
+        var url: URL? { self == .getBrain ? AwareApp.getBrainURL : nil }
     }
 
     struct Notice: Equatable {
@@ -57,6 +64,8 @@ struct BrainStepModel {
 
     static let foundLead = "Your Ionian Brain was found. Ionian Flow learns the names and terms in your notes. "
         + "The notes are only read. Nothing leaves your Mac."
+    static let noBrainLead = "Optional. An Ionian Brain is a folder of notes that you and your AI agents share. "
+        + "Connect yours and Ionian Flow learns your words."
     static let generalLead = "Optional. Ionian Flow learns the names and terms in your notes. The notes are only read. Nothing leaves your Mac."
     static let awareLine = "Aware can propose to-dos from your meetings. You switch it on later, on its own page."
     static let plainLine = "Words are learned from this folder. Aware needs an Ionian Brain."
@@ -69,7 +78,7 @@ struct BrainStepModel {
 
     static func make(_ input: BrainStepInput) -> BrainStepModel {
         let effective = input.selected ?? input.connected ?? input.foundBrain
-        let expanded = input.expanded || input.foundBrain == nil || (effective != nil && !same(effective, input.foundBrain))
+        let expanded = input.expanded || (effective != nil && !same(effective, input.foundBrain))
 
         func detail(_ url: URL) -> String {
             let path = url.path, home = input.home.path
@@ -91,8 +100,9 @@ struct BrainStepModel {
         var model = BrainStepModel()
         model.rows = rows
         model.isExpanded = expanded
-        model.lead = input.connected == nil && input.foundBrain != nil ? foundLead : generalLead
-        model.links = [expanded ? .chooseFolder : .useAnotherFolder]
+        model.lead = input.connected != nil ? generalLead : input.foundBrain != nil ? foundLead : effective == nil ? noBrainLead : generalLead
+        let noBrainRow = !rows.contains { input.isBrain($0.url) }
+        model.links = (noBrainRow ? [.chooseYourBrain, .getBrain] : []) + [expanded ? .chooseFolder : .useAnotherFolder]
 
         if input.unreadable {
             model.notice = Notice(text: unreadableText)
@@ -130,5 +140,6 @@ struct PickerTexts: Equatable {
     let message: String
     let prompt: String
 
+    static let brain = PickerTexts(title: "Choose your brain", message: "Pick the folder of your Ionian Brain. Ionian Flow only reads it.", prompt: "Choose")
     static let notes = PickerTexts(title: "Choose a folder", message: "Pick a folder of Markdown notes. Ionian Flow only reads it.", prompt: "Choose")
 }

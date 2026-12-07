@@ -81,6 +81,8 @@ struct OnboardingView: View {
         switch link {
         case .useAnotherFolder: brain.showOthers()
         case .chooseFolder: if let url = pickVaultFolder(.notes) { brain.select(url, picked: true) }
+        case .chooseYourBrain: if let url = pickVaultFolder(.brain) { brain.select(url, picked: true) }
+        case .getBrain: if let url = link.url { NSWorkspace.shared.open(url) }
         }
     }
 

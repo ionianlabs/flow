@@ -14,7 +14,7 @@ extension IonianFlowTests {
 
     static let foundLead = "Your Ionian Brain was found. Ionian Flow learns the names and terms in your notes. The notes are only read. Nothing leaves your Mac."
     static let generalLead = "Optional. Ionian Flow learns the names and terms in your notes. The notes are only read. Nothing leaves your Mac."
-    static let noBrainLead = "Optional. An Ionian Brain is a folder of notes that you and your AI agents share. Connect yours and Ionian Flow learns your words."
+    static let noBrainLead = "Optional. An Ionian Brain is a folder of notes that you and your AI agents share. Connect yours and Ionian Flow learns your words. The notes are only read. Nothing leaves your Mac."
     static let awareLine = "Aware can propose to-dos from your meetings. You switch it on later, on its own page."
     static let plainLine = "Words are learned from this folder. Aware needs an Ionian Brain."
 

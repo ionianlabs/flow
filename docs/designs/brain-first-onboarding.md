@@ -136,7 +136,7 @@ Testability: unit. Tested on its own in `swift test --package-path app` by feedi
 - Notices (the not-a-brain and unreadable notices): a notice takes the place of the status line. It clears on the next selection, pick or "Back".
 - Leads (three):
   - The found brain lead, when nothing is connected and a brain is found: "Your Ionian Brain was found. Ionian Flow learns the names and terms in your notes. The notes are only read. Nothing leaves your Mac."
-  - The no-brain lead, when nothing is connected and nothing is selected, with F2: "Optional. An Ionian Brain is a folder of notes that you and your AI agents share. Connect yours and Ionian Flow learns your words."
+  - The no-brain lead, when nothing is connected and nothing is selected, with F2: "Optional. An Ionian Brain is a folder of notes that you and your AI agents share. Connect yours and Ionian Flow learns your words. The notes are only read. Nothing leaves your Mac."
   - The general lead, in every other state, and in F1 alone with no brain: "Optional. Ionian Flow learns the names and terms in your notes. The notes are only read. Nothing leaves your Mac."
 - Lines: the connected line "Connected to <name>. The first scan runs in the background and can take a few minutes." when the effective selection is the connected folder, with `<name>` the folder name. The Aware line (F1.7) when the effective selection is a brain. The plain line (F1.14) when it is a folder that is not a brain. After "Connect" the guide moves on, so the user sees the connected line after "Back" or on reopen.
 - Headline, all states: "Teach it your words." A picked brain row has the brain row mark without "Recommended". The "Recommended" label reuses the mono label style of the Shortcut step.
@@ -173,4 +173,5 @@ none.
 - Round 2 (2026-12-07): paraphrase context missing in minor points, 0 divergences, 11 guesses, all the intended reading; critic B0 M0 N0; readiness B0 M0 N0. Fixed 5 wording points after the round, not reviewed again. Not run: none.
 - Dropped nits: C1-8, type shapes stay in Interfaces because readiness needs them; C1-9, "a few minutes" matches the copy the app shows today.
 - Closed by approval of the text as written: C1-5, whether the step should warn when the Aware folder differs from the connected folder. The spec says no warning, and the approved text keeps that.
+- Change with the user's consent (2026-12-07, "yes to both, merge the onboarding and add the line"): the no-brain lead gains "The notes are only read. Nothing leaves your Mac." so it now reads "Optional. An Ionian Brain is a folder of notes that you and your AI agents share. Connect yours and Ionian Flow learns your words. The notes are only read. Nothing leaves your Mac." Reason: new users need the privacy statement most.
 - Approval (2026-12-07): the user said "approve the onboarding spec". Status set to approved 2026-12-07.

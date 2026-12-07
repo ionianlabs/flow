@@ -12,6 +12,8 @@ swift build --package-path app        # debug build, enough for the tests
 scripts/make-cert.sh                  # once: stable code signature (see below)
 scripts/build-app.sh && open "build/Ionian Flow.app"   # release build, signed .app in build/
 ```
+`build-app.sh` maps the checkout path out of the binary (`-file-prefix-map`), signs the Span dylib and the app with the same identity, and fails when any file in the bundle contains `$HOME` or `/Users/`.
+
 `scripts/install.sh` runs `make-cert.sh`, `build-app.sh` and `open` for you.
 
 **GPU kernels.** `scripts/build-metallib.sh` compiles the Metal sources of the pinned mlx-swift checkout into

@@ -6,7 +6,14 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 APP="$ROOT/build/Ionian Flow.app"
 
-swift build -c release --package-path "$ROOT/app"
+# Shipped files must not carry this Mac's paths (#file, assert and __FILE__ strings, debug info). Map the checkout
+# root, which holds app/.build/checkouts too, to a fixed name for swiftc and for clang (C and C++ targets).
+# The resource bundle accessors SwiftPM generates in this toolchain carry no build-path fallback (they look next to
+# the app only; the compiled binary holds none of the .build/.../release/*.bundle paths), so nothing else needs mapping.
+MAP="$ROOT=/ionian-flow"
+swift build -c release --package-path "$ROOT/app" \
+  -Xswiftc -file-prefix-map -Xswiftc "$MAP" -Xswiftc -debug-prefix-map -Xswiftc "$MAP" \
+  -Xcc -ffile-prefix-map="$MAP" -Xcxx -ffile-prefix-map="$MAP"
 # MLX's Metal kernels, compiled from the mlx-swift sources (needs Xcode + Metal Toolchain, see build-metallib.sh).
 # Runs before the bundle is assembled so a missing compiler fails early; the package is resolved by now.
 "$ROOT/scripts/build-metallib.sh"
@@ -23,8 +30,11 @@ if otool -L "$APP/Contents/MacOS/IonianFlow" | grep -q "@rpath/libswiftCompatibi
   mkdir -p "$APP/Contents/Frameworks"
   cp "$SPAN" "$APP/Contents/Frameworks/libswiftCompatibilitySpan.dylib"
   install_name_tool -add_rpath @executable_path/../Frameworks "$APP/Contents/MacOS/IonianFlow"
-  codesign --force --sign - "$APP/Contents/Frameworks/libswiftCompatibilitySpan.dylib" >/dev/null 2>&1 || true
 fi
+# The prebuilt Rust library inside FluidAudio (NemoTextProcessing) carries its CI runner's source paths in panic
+# messages; nothing can map them at build time. Rewrite the prefix in place with a string of the same length
+# (the strings are only ever printed, never opened), so the binary keeps its layout. Signing below seals the result.
+perl -pi -e 's#/Users/runner/#/build/runner/#g' "$APP/Contents/MacOS/IonianFlow"
 # Drop rpaths into this Mac's toolchains (Xcode, Metal Toolchain cryptex): they do not exist on a user's Mac.
 otool -l "$APP/Contents/MacOS/IonianFlow" | awk '/LC_RPATH/{r=1} r&&/ path /{print $2; r=0}' | while read -r p; do
   case "$p" in /Applications/*|/Library/Developer/*|/var/run/*|/private/var/run/*) install_name_tool -delete_rpath "$p" "$APP/Contents/MacOS/IonianFlow" ;; esac
@@ -40,14 +50,28 @@ cp "$ROOT/app/.build/mlx.metallib" "$APP/Contents/Resources/mlx.metallib"
 if [ -f "$ROOT/app/Resources/wordfreq.tsv" ]; then cp "$ROOT/app/Resources/wordfreq.tsv" "$APP/Contents/Resources/wordfreq.tsv"; fi
 cp "$ROOT/app/Resources/Info.plist" "$APP/Contents/Info.plist"
 
+# One identity for everything: the Span dylib first (nested code is signed before the code that contains it), then the app.
 KC="$HOME/Library/Keychains/ionian-flow-signing.keychain-db"
 if [[ -f "$KC" ]] && security find-certificate -c "Ionian Flow Dev" "$KC" >/dev/null 2>&1; then
   security unlock-keychain -p ionian-flow "$KC"
-  codesign --force --keychain "$KC" --sign "Ionian Flow Dev" "$APP"
-  echo "Signed with Ionian Flow Dev"
+  SIGN=(--keychain "$KC" --sign "Ionian Flow Dev")
+  SIGNED="Signed with Ionian Flow Dev"
 else
-  codesign --force --sign - "$APP"
-  echo "Ad-hoc signed (permissions reset on every rebuild; run scripts/make-cert.sh to fix)"
+  SIGN=(--sign -)
+  SIGNED="Ad-hoc signed (permissions reset on every rebuild; run scripts/make-cert.sh to fix)"
 fi
+for DYLIB in "$APP"/Contents/Frameworks/*.dylib; do
+  [ -e "$DYLIB" ] && codesign --force "${SIGN[@]}" "$DYLIB"
+done
+codesign --force "${SIGN[@]}" "$APP"
+echo "$SIGNED"
 codesign --verify --deep --strict "$APP"
+
+# Release gate: no file in the bundle may name this Mac's home folder or any /Users/ path (build paths leak who built it).
+LEAKS="$(cd "$APP" && find . -type f -print0 | xargs -0 grep -laF -e "$HOME" -e "/Users/" || true)"
+if [ -n "$LEAKS" ]; then
+  echo "error: build-machine paths found in the bundle:" >&2
+  echo "$LEAKS" >&2
+  exit 1
+fi
 echo "Built $APP"

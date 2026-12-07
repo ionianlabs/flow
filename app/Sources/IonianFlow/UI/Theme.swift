@@ -9,12 +9,17 @@ import SwiftUI
 // MARK: - Resources and fonts
 
 enum IonianResources {
-    /// A bundled file: the app bundle first, then the source tree (for `swift run` and tests).
+    /// A bundled file: the app bundle first, then, in debug builds only, the source tree (for `swift run` and tests).
+    /// A release binary must not hold a `#filePath`, so it finds files in the bundle alone.
     static func url(_ folder: String, _ name: String, _ ext: String) -> URL? {
         if let url = Bundle.main.url(forResource: name, withExtension: ext, subdirectory: folder) { return url }
+        #if DEBUG
         let source = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .appendingPathComponent("../../../Resources/\(folder)/\(name).\(ext)").standardized
         return FileManager.default.fileExists(atPath: source.path) ? source : nil
+        #else
+        return nil
+        #endif
     }
 
     static func image(_ folder: String, _ name: String, _ ext: String = "jpg") -> NSImage? {
@@ -26,7 +31,7 @@ enum IonianFont {
     static let families: [IonianFamily: String] = [.display: "Funnel Display", .sans: "Funnel Sans", .mono: "Geist Mono"]
     private static let files = ["FunnelDisplay-Variable", "FunnelSans-Variable", "GeistMono-Variable"]
 
-    /// Info.plist's ATSApplicationFontsPath covers the app bundle; this covers `swift run` and the renderer.
+    /// Info.plist's ATSApplicationFontsPath covers the app bundle; this covers debug runs (`swift run`) and the renderer.
     static func register() {
         guard !NSFontManager.shared.availableFontFamilies.contains("Funnel Display") else { return }
         for file in files {

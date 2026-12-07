@@ -27,13 +27,15 @@ final class WordFrequencyTable: WordFrequency {
     private var de: [String: Int16] = [:], en: [String: Int16] = [:]
     let isEmpty: Bool
 
-    /// The app bundle's copy, else $IONIAN_WORDFREQ, else the repo's (for `swift build` runs).
+    /// The app bundle's copy, else $IONIAN_WORDFREQ, else, in debug builds only, the repo's.
     static let shared: WordFrequencyTable = {
         var candidates: [URL] = []
         if let u = Bundle.main.url(forResource: "wordfreq", withExtension: "tsv") { candidates.append(u) }
         if let p = ProcessInfo.processInfo.environment["IONIAN_WORDFREQ"] { candidates.append(URL(fileURLWithPath: p)) }
+        #if DEBUG
         candidates.append(URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .appendingPathComponent("../../../Resources/wordfreq.tsv").standardized)
+        #endif
         for url in candidates {
             if let data = try? Data(contentsOf: url) { return WordFrequencyTable(tsv: data) }
         }

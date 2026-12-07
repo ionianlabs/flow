@@ -536,9 +536,10 @@ struct IconButtonStyle: ButtonStyle {
     model.level = 0.035
     model.themLevel = 0.0005
     let lines: [(Speaker, String, TranscriptSegment.Stage)] = [
+        (.them, "Hi everyone, thanks for joining. Can you all see the shared screen?", .polished),
         (.you, "Okay, lass uns kurz den Status zum Release durchgehen.", .polished),
         (.them, "Yes, so the pull request is merged and QA starts tomorrow at 9.", .polished),
-        (.them, "We still need sign-off from security, though.", .polished),
+        (.them, "Security still has to sign off.", .polished),
         (.you, "Gut, dann schieben wir das Deployment auf Donnerstag um 10 Uhr.", .polished),
         (.them, "Works for me. Can you send the summary to the team after the call?", .final),
         (.you, "Mach ich, ich schicke sie euch direkt nach dem", .live),

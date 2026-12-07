@@ -53,5 +53,20 @@ ImageDraw.Draw(mask).rounded_rectangle([v * ss for v in PANEL], radius=RADIUS * 
 mask = mask.resize((W, H), Image.LANCZOS)
 
 glass = ImageChops.add(black, ImageChops.multiply(see, frosted))
-Image.composite(glass, real, mask).save(out)
+result = Image.composite(glass, real, mask)
+
+# The level meters animate with the clock, so their bars differ between the three renders and the black/white
+# recovery above smears them. There, take the real render and only swap its backdrop: real - T * sharp + T * frosted,
+# with T read from the bar-free gap next to each meter and switched off on the bars themselves (saturated blue).
+for x0, x1, gap in ((262, 318, (252, 260)), (437, 493, (430, 435))):
+    box = (x0, 205, x1, 240)
+    w, h = x1 - x0, 35
+    t = see.crop((gap[0], 205, gap[1], 240)).resize((1, h), Image.BOX).resize((w, h), Image.NEAREST)
+    r, _, b = real.crop(box).split()
+    bar = ImageChops.subtract(b, r).point(lambda v: 255 - min(255, max(0, (v - 70) * 255 // 40)))  # 0 on bars
+    t = ImageChops.multiply(t, Image.merge("RGB", (bar, bar, bar)))
+    patch = ImageChops.subtract(real.crop(box), ImageChops.multiply(t, sharp.crop(box)))
+    patch = ImageChops.add(patch, ImageChops.multiply(t, frosted.crop(box)))
+    result.paste(patch, box)
+result.save(out)
 print("wrote", out)

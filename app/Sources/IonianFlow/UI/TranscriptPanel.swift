@@ -532,20 +532,22 @@ struct IconButtonStyle: ButtonStyle {
 @MainActor func transcriptPreview(empty: Bool = false, ended: Bool = false) -> some View {
     let model = TranscriptModel()
     let now = Date()
+    // Fixed clock for the segment times, so every render shows the same minutes.
+    let clock = Calendar.current.date(bySettingHour: 15, minute: 43, second: 40, of: now) ?? now
     model.started = now.addingTimeInterval(-754)
     model.level = 0.035
     model.themLevel = 0.0005
     let lines: [(Speaker, String, TranscriptSegment.Stage)] = [
-        (.them, "Hi everyone, thanks for joining. Can you all see the shared screen?", .polished),
+        (.them, "Hi everyone, thanks for joining.", .polished),
         (.you, "Okay, lass uns kurz den Status zum Release durchgehen.", .polished),
         (.them, "Yes, so the pull request is merged and QA starts tomorrow at 9.", .polished),
         (.them, "Security still has to sign off.", .polished),
         (.you, "Gut, dann schieben wir das Deployment auf Donnerstag um 10 Uhr.", .polished),
         (.them, "Works for me. Can you send the summary to the team after the call?", .final),
-        (.you, "Mach ich, ich schicke sie euch direkt nach dem", .live),
+        (.you, "Mach ich, ich schicke sie euch direkt nach dem Call, zusammen mit", .live),
     ]
     model.segments = empty ? [] : lines.enumerated().map { i, line in
-        let start = now.addingTimeInterval(Double(i - lines.count) * 25)
+        let start = clock.addingTimeInterval(Double(i - lines.count) * 25)
         return TranscriptSegment(id: i + 1, speaker: line.0, start: start, end: start.addingTimeInterval(20),
                                  text: line.1, stage: line.2)
     }

@@ -69,6 +69,7 @@ TranscriptPanel     side panel
   priority lane for dictation), and unloads models when macOS reports memory pressure.
 - **Polisher, Summarizer, VaultSweep** are Gemma 4 E2B prompts with output guards; `GemmaPrefill.swift`
   holds back the last two prompt tokens from the prefill, so generation matches mlx-lm.
+- `~/Library/Logs/Ionian Flow/cleanup.log` (`CleanupLog`) has one line per cleanup: time, `accepted`, `unchanged` or `rejected (<reason>)`, input words; never text. `grep -c "changed wording"` counts a guard; the file keeps its newest half past 1 MB.
 - Output is limited to Latin script. In auto mode the language tag only arrives at the end of the first
   sentence, and until then the first words could come out in Devanagari, Hebrew or CJK.
 - `defaults write dev.ionian.flow parakeetFinals -bool false` and `summarizeTranscripts -bool false`

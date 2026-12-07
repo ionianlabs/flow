@@ -283,8 +283,12 @@ final class Polisher: @unchecked Sendable {
     /// Bench only: another system prompt.
     nonisolated(unsafe) var systemPrompt = PolishRules.system
 
-    init(hub: ModelHub = .shared, vocabulary: (@Sendable () -> PolishVocabulary?)? = nil) {
+    private let log: CleanupLog?
+
+    /// `log`: where the outcome of each cleanup is counted; the bench command line passes nil.
+    init(hub: ModelHub = .shared, vocabulary: (@Sendable () -> PolishVocabulary?)? = nil, log: CleanupLog? = .standard) {
         self.hub = hub
+        self.log = log
         self.vocabulary = vocabulary ?? { Polisher.fileVocabulary() }
     }
 
@@ -320,9 +324,17 @@ final class Polisher: @unchecked Sendable {
         let m = PolishRules.messages(text, context: context, before: before)
         guard let raw = try? await generate(system: systemPrompt, user: m.user, maxTokens: PolishRules.maxTokens(text)) else { return nil }
         lastRaw = raw
+        return judge(text: text, raw: raw, context: context)
+    }
+
+    /// The guards and the log line for one model output; nil keeps the original text.
+    func judge(text: String, raw: String, context: String) -> String? {
+        var outcome: String?
         let out = PolishRules.finish(text, raw, context: context) { problem in
+            outcome = "rejected (\(problem))"
             FileHandle.standardError.write(Data("polish output rejected (\(problem))\n".utf8))
         }
+        log?.record(outcome ?? (out == text ? "unchanged" : "accepted"), words: text.split(whereSeparator: \.isWhitespace).count)
         return out == text ? nil : out
     }
 
@@ -370,7 +382,7 @@ enum PolisherCLI {
     }
 
     private static func loop() async -> Int32 {
-        let polisher = Polisher()
+        let polisher = Polisher(log: nil)
         let t0 = Date()
         do { _ = try await ModelHub.shared.gemma() } catch {
             FileHandle.standardError.write(Data("model: \(error)\n".utf8))

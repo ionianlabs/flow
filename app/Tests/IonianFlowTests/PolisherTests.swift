@@ -114,3 +114,95 @@ extension IonianFlowTests {
     }
 }
 }
+
+@Suite struct CleanupLogChecks {
+    private func tempLog() -> (CleanupLog, URL) {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("flow-cleanup-\(UUID().uuidString)", isDirectory: true)
+        return (CleanupLog(url: dir.appendingPathComponent("cleanup.log")), dir)
+    }
+    private func lines(_ log: CleanupLog) -> [String] {
+        log.flush()
+        let text = (try? String(contentsOf: log.url!, encoding: .utf8)) ?? ""
+        return text.split(separator: "\n").map(String.init)
+    }
+    private func polisher(_ log: CleanupLog?) -> Polisher { Polisher(vocabulary: { nil }, log: log) }
+
+    @Test func outcomes() {
+        let (log, dir) = tempLog()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let p = polisher(log)
+        let seven = "one two three four five six seven"
+        let cases: [(String, String, String)] = [
+            (seven, "One two three four five six seven.", "accepted"),
+            ("Hello big world", "Hello big world", "unchanged"),
+            (seven, "Yes.", "rejected (length)"),
+            ("go go go go go go go", "go go go go go go go go", "rejected (loop)"),
+            ("the cat sat on the mat today", "zebra quokka walrus ocelot yak", "rejected (invented words)"),
+            (seven, "one two three four", "rejected (dropped the end)"),
+            ("die Strömung am Strand gebrochen", "Die Strömung gebrochen am Strand", "rejected (changed wording)"),
+        ]
+        for (text, raw, _) in cases { _ = p.judge(text: text, raw: raw, context: "") }
+        let got = lines(log)
+        #expect(got.count == cases.count)
+        for (line, c) in zip(got, cases) {
+            let parts = line.split(separator: " ", maxSplits: 1).map(String.init)
+            #expect(parts.count == 2)
+            #expect(parts[0].range(of: #"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[+-]\d\d:\d\d$"#, options: .regularExpression) != nil, "\(line)")
+            let words = c.0.split(separator: " ").count
+            #expect(parts[1] == "\(c.2) \(words)", "\(line)")
+        }
+    }
+
+    @Test func noDictatedTextInTheLog() {
+        let (log, dir) = tempLog()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let text = "zebra quokka walrus ocelot pangolin narwhal"
+        _ = polisher(log).judge(text: text, raw: "Zebra quokka walrus ocelot pangolin narwhal.", context: "Known terms: Pangolin")
+        _ = polisher(log).judge(text: text, raw: "Yes.", context: "")
+        let all = lines(log).joined(separator: "\n")
+        #expect(!all.isEmpty)
+        for w in text.split(separator: " ") + ["Known", "terms", "Yes"] { #expect(!all.localizedCaseInsensitiveContains(w), "\(w)") }
+    }
+
+    @Test func emptyRequestLogsNothing() async {
+        let (log, dir) = tempLog()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let p = polisher(log)
+        #expect(await p.polish(text: "  ", before: "", vocabulary: nil) == nil)
+        #expect(lines(log).isEmpty)
+    }
+
+    @Test func fileStaysBounded() {
+        var (log, dir) = tempLog()
+        log.maxBytes = 2_000
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let p = polisher(log)
+        for _ in 0..<200 { _ = p.judge(text: "one two three", raw: "One two three.", context: "") }
+        _ = p.judge(text: "one two three four", raw: "One two three four.", context: "")
+        _ = p.judge(text: "one two three four five", raw: "One two three four five.", context: "")
+        log.flush()
+        let after = (try? FileManager.default.attributesOfItem(atPath: log.url!.path))?[.size] as? Int ?? 0
+        #expect(after > 0 && after <= log.maxBytes + 200)
+        let got = lines(log)
+        #expect(got.last?.hasSuffix("accepted 5") == true)
+        #expect(got.first?.range(of: #"^\d{4}-.* (accepted|unchanged) \d+$"#, options: .regularExpression) != nil)  // cut at a line start
+    }
+
+    @Test func unwritablePathIsHarmless() {
+        let log = CleanupLog(url: URL(fileURLWithPath: "/dev/null/nope/cleanup.log"))
+        #expect(polisher(log).judge(text: "one two three", raw: "One two three.", context: "") == "One two three.")
+        log.flush()
+    }
+
+    @Test func noLogMeansNoWrite() {
+        #expect(polisher(nil).judge(text: "one two three", raw: "One two three.", context: "") == "One two three.")
+    }
+
+    @Test func concurrentCallsKeepEveryLine() {
+        let (log, dir) = tempLog()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let p = polisher(log)
+        DispatchQueue.concurrentPerform(iterations: 50) { _ in _ = p.judge(text: "one two three", raw: "One two three.", context: "") }
+        #expect(lines(log).count == 50)
+    }
+}

@@ -8,9 +8,11 @@ final class OnboardingWindow {
     static let size = WindowLayout.setup
     private let window: NSWindow
     private var closeObserver: NSObjectProtocol?
+    private let brain: BrainStepSession
 
     init(model: AppModel, models: ModelSetupModel = .shared, step: Int = 0, applyShortcuts: @escaping () -> Void,
-         connectVault: @escaping (URL) -> Void, pickVaultFolder: @escaping () -> URL?) {
+         connectVault: @escaping (URL) -> Void, pickVaultFolder: @escaping (PickerTexts) -> URL?) {
+        brain = BrainStepSession.live()
         window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: Self.size.width, height: Self.size.height),
             styleMask: [.titled, .closable, .fullSizeContentView],
@@ -24,7 +26,7 @@ final class OnboardingWindow {
         window.isReleasedWhenClosed = false
         let host = NSHostingView(rootView: OnboardingView(
             model: model, models: models, step: step, applyShortcuts: applyShortcuts, connectVault: connectVault,
-            pickVaultFolder: pickVaultFolder, onDone: { [weak self] in self?.window.close() }
+            pickVaultFolder: pickVaultFolder, onDone: { [weak self] in self?.window.close() }, brain: brain
         ))
         host.sizingOptions = []
         window.contentView = host
@@ -43,6 +45,7 @@ final class OnboardingWindow {
     var isVisible: Bool { window.isVisible }
 
     func show() {
+        brain.windowShown(wasVisible: window.isVisible)  // a guide that comes up from closed shows what is connected now
         NSApp.setActivationPolicy(.regular)
         NSApp.activate()
         window.makeKeyAndOrderFront(nil)
@@ -54,61 +57,38 @@ struct OnboardingView: View {
     @ObservedObject var models: ModelSetupModel
     var applyShortcuts: () -> Void
     var connectVault: (URL) -> Void
-    var pickVaultFolder: () -> URL?
+    var pickVaultFolder: (PickerTexts) -> URL?
     var onDone: () -> Void
-    var knownVaults: [VaultSweeper.Vault]
-    var foundBrain: URL?
-    var home: URL
-    var isBrain: (URL) -> Bool
     var isReadable: (URL) -> Bool
+    @ObservedObject var brain: BrainStepSession
     @State private var step: Int
-    @State private var vault: URL?
-    @State private var brainState: BrainStepState
 
     init(model: AppModel, models: ModelSetupModel = .shared, step: Int, applyShortcuts: @escaping () -> Void, connectVault: @escaping (URL) -> Void,
-         pickVaultFolder: @escaping () -> URL?, onDone: @escaping () -> Void,
-         knownVaults: [VaultSweeper.Vault] = VaultSweeper.knownVaults(), vault: URL? = Settings.vault,
-         foundBrain: URL? = BrainLocator.find(vault: nil, environment: ProcessInfo.processInfo.environment,
-                                              home: FileManager.default.homeDirectoryForCurrentUser, testDir: Settings.testDir),
-         isBrain: @escaping (URL) -> Bool = BrainLines.isBrain,
-         isReadable: @escaping (URL) -> Bool = { FileManager.default.isReadableFile(atPath: $0.path) },
-         home: URL = FileManager.default.homeDirectoryForCurrentUser,
-         brainState: BrainStepState = BrainStepState()) {
-        self.home = home
+         pickVaultFolder: @escaping (PickerTexts) -> URL?, onDone: @escaping () -> Void, brain: BrainStepSession,
+         isReadable: @escaping (URL) -> Bool = { FileManager.default.isReadableFile(atPath: $0.path) }) {
         self.model = model
         self.models = models
         self.applyShortcuts = applyShortcuts
         self.connectVault = connectVault
         self.pickVaultFolder = pickVaultFolder
         self.onDone = onDone
-        self.knownVaults = knownVaults
-        _step = State(initialValue: step)
-        _vault = State(initialValue: vault)
-        self.foundBrain = foundBrain
-        self.isBrain = isBrain
         self.isReadable = isReadable
-        _brainState = State(initialValue: brainState)
+        self.brain = brain
+        _step = State(initialValue: step)
     }
 
-    private var brainModel: BrainStepModel {
-        BrainStepModel.make(BrainStepInput(
-            home: home, foundBrain: foundBrain, knownVaults: knownVaults, connected: vault,
-            selected: brainState.selected, picked: brainState.picked, unreadable: brainState.unreadable, expanded: brainState.expanded,
-            isBrain: isBrain))
-    }
-
-    private func selectBrainFolder(_ url: URL, picked: Bool = false) {
-        brainState.expanded = brainModel.isExpanded
-        brainState.selected = url
-        if picked { brainState.picked = url }
-        brainState.unreadable = false
+    private func act(_ link: BrainStepModel.Link) {
+        switch link {
+        case .useAnotherFolder: brain.showOthers()
+        case .chooseFolder: if let url = pickVaultFolder(.notes) { brain.select(url, picked: true) }
+        }
     }
 
     private func primaryPressed() {
         if step == Self.brainStep {
-            let done = BrainStepModel.perform(brainModel.primaryAction, isReadable: isReadable,
-                                              connectVault: { connectVault($0); vault = $0 }, goNext: { step = next(step) })
-            if !done { brainState.unreadable = true }
+            let done = BrainStepModel.perform(brain.model.primaryAction, isReadable: isReadable,
+                                              connectVault: { connectVault($0); brain.didConnect($0) }, goNext: { step = next(step) })
+            if !done { brain.connectFailed() }
         } else if step == steps.count - 1 { onDone() } else { step = next(step) }
     }
     static let brainStep = 3
@@ -126,9 +106,7 @@ struct OnboardingView: View {
                 case 1: PermissionsStep(model: model)
                 case 2: ShortcutStep(applyShortcuts: applyShortcuts)
                 case 3:
-                    BrainStep(model: brainModel, select: { selectBrainFolder($0) },
-                              showOthers: { brainState.expanded = true },
-                              chooseFolder: { if let url = pickVaultFolder() { selectBrainFolder(url, picked: true) } })
+                    BrainStep(model: brain.model, select: { brain.select($0) }, act: act)
                 case 4: ModelsStep(models: models)
                 default: TryStep(model: model, back: { step = previous(step) })
                 }
@@ -138,9 +116,9 @@ struct OnboardingView: View {
             HStack(spacing: Space.s3) {
                 MonoLabel("\(step + 1) / \(steps.count) · \(steps[step])")
                 Spacer()
-                if step > 0 { Button("‹ Back") { brainState.unreadable = false; step = previous(step) }.buttonStyle(.monoLink) }
-                if step == Self.brainStep && brainModel.showsSkip { Button("Skip") { step = next(step) }.buttonStyle(.monoLink) }
-                Button(step == steps.count - 1 ? "Done" : step == 0 ? "Start setup" : step == Self.brainStep ? brainModel.primaryTitle : "Continue") {
+                if step > 0 { Button("‹ Back") { brain.clearNotice(); step = previous(step) }.buttonStyle(.monoLink) }
+                if step == Self.brainStep && brain.model.showsSkip { Button("Skip") { step = next(step) }.buttonStyle(.monoLink) }
+                Button(step == steps.count - 1 ? "Done" : step == 0 ? "Start setup" : step == Self.brainStep ? brain.model.primaryTitle : "Continue") {
                     primaryPressed()
                 }
                 .keyboardShortcut(.defaultAction)
@@ -303,8 +281,9 @@ private struct ChoiceRow<Label: View>: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: Space.s3) { label; Spacer() }
-                .padding(.leading, Space.s4)
+            HStack(spacing: Space.s3) { label }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, Space.s4)
                 .frame(height: 48)
                 .contentShape(Rectangle())
                 .overlay(alignment: .leading) { Rectangle().fill(Color.ink).frame(width: 2).opacity(selected ? 1 : 0) }
@@ -352,8 +331,7 @@ private struct ShortcutStep: View {
 private struct BrainStep: View {
     let model: BrainStepModel
     var select: (URL) -> Void
-    var showOthers: () -> Void
-    var chooseFolder: () -> Void
+    var act: (BrainStepModel.Link) -> Void
 
     var body: some View {
         StepPage(title: Text("Teach it your words."), lead: model.lead) {
@@ -362,22 +340,18 @@ private struct BrainStep: View {
                     Hairline()
                     ForEach(model.rows, id: \.url) { row in
                         ChoiceRow(selected: row.selected, action: { select(row.url) }) {
-                            HStack(spacing: Space.s3) {
-                                Text(row.title).ionianText(IonianType.small, weight: row.selected ? 600 : 400)
-                                    .foregroundStyle(row.selected ? Color.ink : Color.muted)
-                                if let badge = row.badge { MonoLabel(badge) }
-                                Spacer(minLength: Space.s3)
-                                Text(row.detail).ionianText(IonianType.small).foregroundStyle(Color.muted)
-                                    .lineLimit(1).truncationMode(.middle)
-                                    .padding(.trailing, Space.s4)
-                            }
-                            .layoutPriority(1)  // takes the row's width, so the path sits at the right edge
+                            Text(row.title).ionianText(IonianType.small, weight: row.selected ? 600 : 400)
+                                .foregroundStyle(row.selected ? Color.ink : Color.muted)
+                            if let badge = row.badge { MonoLabel(badge) }
+                            Spacer(minLength: Space.s3)
+                            Text(row.detail).ionianText(IonianType.small).foregroundStyle(Color.muted)
+                                .lineLimit(1).truncationMode(.middle)
                         }
                         Hairline()
                     }
                     HStack {
                         ForEach(model.links, id: \.self) { link in
-                            Button(link) { link == "Use another folder ›" ? showOthers() : chooseFolder() }.buttonStyle(.monoLink)
+                            Button(link.title) { act(link) }.buttonStyle(.monoLink)
                         }
                         Spacer()
                     }
@@ -396,14 +370,6 @@ private struct BrainStep: View {
             }
         }
     }
-}
-
-/// What the user has done at the step so far. Renders start from a chosen state, the app from an empty one.
-struct BrainStepState: Equatable {
-    var selected: URL?
-    var picked: URL?
-    var expanded = false
-    var unreadable = false
 }
 
 private struct TryStep: View {

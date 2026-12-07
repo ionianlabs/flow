@@ -1,0 +1,70 @@
+import Foundation
+
+/// What the user has done at the step so far.
+struct BrainStepState: Equatable {
+    var selected: URL?
+    var picked: URL?
+    var expanded = false
+    var unreadable = false
+}
+
+/// The step's live data and the user's moves in it. The guide window is built once; `windowShown` reloads the folders and starts the
+/// step afresh each time the window comes up from closed.
+final class BrainStepSession: ObservableObject {
+    struct Context: Equatable {
+        var foundBrain: URL?
+        var knownVaults: [VaultSweeper.Vault]
+        var connected: URL?
+    }
+
+    @Published private(set) var context: Context
+    @Published var state: BrainStepState
+    private let home: URL
+    private let isBrain: (URL) -> Bool
+    private let load: () -> Context
+
+    init(home: URL, isBrain: @escaping (URL) -> Bool, state: BrainStepState = BrainStepState(), load: @escaping () -> Context) {
+        self.home = home
+        self.isBrain = isBrain
+        self.load = load
+        self.state = state
+        context = load()
+    }
+
+    /// The running app's step: the real home folder, the real notes check and the real settings.
+    static func live() -> BrainStepSession {
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        return BrainStepSession(home: home, isBrain: BrainLines.isBrain) {
+            Context(foundBrain: BrainLocator.find(vault: nil, environment: ProcessInfo.processInfo.environment, home: home, testDir: Settings.testDir),
+                    knownVaults: VaultSweeper.knownVaults(), connected: Settings.vault)
+        }
+    }
+
+    var model: BrainStepModel {
+        BrainStepModel.make(BrainStepInput(
+            home: home, foundBrain: context.foundBrain, knownVaults: context.knownVaults, connected: context.connected,
+            selected: state.selected, picked: state.picked, unreadable: state.unreadable, expanded: state.expanded, isBrain: isBrain))
+    }
+
+    /// Choosing a row or a picked folder. A list that was open stays open, and a notice goes.
+    func select(_ url: URL, picked: Bool = false) {
+        state.expanded = model.isExpanded
+        state.selected = url
+        if picked { state.picked = url }
+        state.unreadable = false
+    }
+
+    func showOthers() { state.expanded = true }
+
+    func connectFailed() { state.unreadable = true }
+
+    func clearNotice() { state.unreadable = false }
+
+    func didConnect(_ url: URL) { context.connected = url }
+
+    func windowShown(wasVisible: Bool) {
+        guard !wasVisible else { return }
+        context = load()
+        state = BrainStepState()
+    }
+}

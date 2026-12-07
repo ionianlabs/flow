@@ -168,10 +168,11 @@ import SwiftUI
             }
             // Let the fake's first progress and error land before the frame is drawn.
             RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+            let brainStep = BrainStepSession(home: home, isBrain: { [defaultBrain, teamBrain].contains($0) }, state: start) {
+                BrainStepSession.Context(foundBrain: found, knownVaults: known, connected: connected)
+            }
             return AnyView(OnboardingView(model: model, models: models, step: step, applyShortcuts: {}, connectVault: { _ in },
-                                          pickVaultFolder: { nil }, onDone: {}, knownVaults: known, vault: connected,
-                                          foundBrain: found, isBrain: { [defaultBrain, teamBrain].contains($0) }, isReadable: { _ in true },
-                                          home: home, brainState: start))
+                                          pickVaultFolder: { _ in nil }, onDone: {}, brain: brainStep, isReadable: { _ in true }))
         })
     }
 

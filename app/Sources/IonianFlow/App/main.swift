@@ -66,7 +66,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         step: onboardingStep,
         applyShortcuts: { [weak self] in self?.applyShortcuts() },
         connectVault: { [weak self] in self?.startVault($0) },
-        pickVaultFolder: { [weak self] in self?.pickVaultFolder() }
+        pickVaultFolder: { [weak self] in self?.pickVaultFolder(title: $0.title, message: $0.message, prompt: $0.prompt) }
     )
 
     /// A vault scan pauses whenever Ionian Flow is listening, so it never slows recognition down.
@@ -694,11 +694,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         pickVaultFolder().map(connectVault)
     }
 
-    private func pickVaultFolder() -> URL? {
+    private func pickVaultFolder(title: String = "Connect a vault",
+                                 message: String = "Pick an Obsidian vault or any folder of Markdown notes. Ionian Flow only reads it.",
+                                 prompt: String = "Connect") -> URL? {
         let panel = NSOpenPanel()
-        panel.title = "Connect a vault"
-        panel.message = "Pick an Obsidian vault or any folder of Markdown notes. Ionian Flow only reads it."
-        panel.prompt = "Connect"
+        panel.title = title
+        panel.message = message
+        panel.prompt = prompt
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         NSApp.activate()

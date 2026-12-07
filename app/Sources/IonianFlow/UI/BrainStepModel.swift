@@ -27,6 +27,19 @@ struct BrainStepModel {
         let selected: Bool
     }
 
+    /// A text link under the rows. The view acts on the case, never on the title.
+    enum Link: Hashable {
+        case useAnotherFolder
+        case chooseFolder
+
+        var title: String {
+            switch self {
+            case .useAnotherFolder: return "Use another folder ›"
+            case .chooseFolder: return "Choose a folder ›"
+            }
+        }
+    }
+
     struct Notice: Equatable {
         let text: String
     }
@@ -36,7 +49,7 @@ struct BrainStepModel {
     var isExpanded = false
     var lead = ""
     var lines: [String] = []
-    var links: [String] = []
+    var links: [Link] = []
     var primaryTitle = ""
     var primaryAction = PrimaryAction.next
     var showsSkip = false
@@ -67,8 +80,6 @@ struct BrainStepModel {
         }
 
         var rows: [Row] = []
-    /// Whether the other folders show. The view keeps it once true, so choosing the brain row does not fold the list away.
-    var isExpanded = false
         func shown(_ url: URL) -> Bool { rows.contains { same($0.url, url) } }
         if let brain = input.foundBrain { rows.append(row(brain, badge: "Recommended")) }
         let vaultURLs = expanded ? input.knownVaults.map(\.url) : []
@@ -81,7 +92,7 @@ struct BrainStepModel {
         model.rows = rows
         model.isExpanded = expanded
         model.lead = input.connected == nil && input.foundBrain != nil ? foundLead : generalLead
-        model.links = [expanded ? "Choose a folder ›" : "Use another folder ›"]
+        model.links = [expanded ? .chooseFolder : .useAnotherFolder]
 
         if input.unreadable {
             model.notice = Notice(text: unreadableText)
@@ -111,4 +122,13 @@ struct BrainStepModel {
         goNext()
         return true
     }
+}
+
+/// What the system folder picker says when the guide opens it.
+struct PickerTexts: Equatable {
+    let title: String
+    let message: String
+    let prompt: String
+
+    static let notes = PickerTexts(title: "Choose a folder", message: "Pick a folder of Markdown notes. Ionian Flow only reads it.", prompt: "Choose")
 }

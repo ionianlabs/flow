@@ -120,7 +120,7 @@ func runOnboardingDemo(step: Int) {
     let model = AppModel()
     model.status = "ASR: ready"
     let window = OnboardingWindow(model: model, models: ModelSetupModel(store: FakeModelStore()), step: step, applyShortcuts: {}, connectVault: { _ in },
-                                  pickVaultFolder: { nil })
+                                  pickVaultFolder: { _ in nil })
     retainedOnboardingDemo = window
     window.show()
 }

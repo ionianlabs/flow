@@ -41,7 +41,7 @@ extension IonianFlowTests {
         #expect(m.primaryTitle == "Connect")
         #expect(m.primaryAction == .connect(Self.brain))
         #expect(m.showsSkip)
-        #expect(m.links == ["Use another folder ›"])
+        #expect(m.links == [.useAnotherFolder])
     }
 
     @Test func f1_6_modelOnlyAsksAboutTheFoldersItWasGiven() {
@@ -82,7 +82,7 @@ extension IonianFlowTests {
         let m = BrainStepModel.make(Self.input(vaults: Self.vaults, expanded: true))
         #expect(m.rows.map(\.title) == ["brain", "Notes", "Journal"])
         #expect(m.rows.map(\.selected) == [true, false, false])
-        #expect(m.links == ["Choose a folder ›"])
+        #expect(m.links == [.chooseFolder])
     }
 
     @Test func f1_10_collapsedHidesTheVaults() {
@@ -107,7 +107,7 @@ extension IonianFlowTests {
         #expect(m.primaryTitle == "Skip")
         #expect(m.primaryAction == .next)
         #expect(!m.showsSkip)
-        #expect(m.links == ["Choose a folder ›"])
+        #expect(m.links == [.chooseFolder])
     }
 
     @Test func f1_13_pickedBrainIsASelectedRowWithoutBadge() {
@@ -140,7 +140,7 @@ extension IonianFlowTests {
         #expect(m.primaryTitle == "Continue")
         #expect(m.primaryAction == .next)
         #expect(!m.showsSkip)
-        #expect(m.links == ["Choose a folder ›"])
+        #expect(m.links == [.chooseFolder])
     }
 
     @Test func f1_18_connectedPlainVaultLeadAndLines() {
@@ -174,6 +174,18 @@ extension IonianFlowTests {
     }
 
     // perform
+
+    @Test func linkTitlesAreTheSpecCopy() {
+        #expect(BrainStepModel.Link.useAnotherFolder.title == "Use another folder ›")
+        #expect(BrainStepModel.Link.chooseFolder.title == "Choose a folder ›")
+    }
+
+    @Test func guidePickerNoLongerSaysConnect() {
+        let t = PickerTexts.notes
+        #expect(t.title == "Choose a folder")
+        #expect(t.message == "Pick a folder of Markdown notes. Ionian Flow only reads it.")
+        #expect(t.prompt == "Choose")
+    }
 
     @Test func f1_3_connectConnectsOnceThenGoesNext() {
         var connected: [URL] = [], next = 0

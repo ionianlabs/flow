@@ -1,6 +1,6 @@
 # Brain-first onboarding
 
-Status: reviewed
+Status: approved 2026-12-07
 Slug: brain-first-onboarding
 Date: 2026-12-07
 
@@ -172,4 +172,5 @@ none.
 - Round 1 (2026-12-07): paraphrase context missing, 0 divergences, 13 guesses; critic B0 M7 N3; readiness B0 M10 N3. After merging 34: fixed 31, dropped nits 2, escalated 1. Not run: none.
 - Round 2 (2026-12-07): paraphrase context missing in minor points, 0 divergences, 11 guesses, all the intended reading; critic B0 M0 N0; readiness B0 M0 N0. Fixed 5 wording points after the round, not reviewed again. Not run: none.
 - Dropped nits: C1-8, type shapes stay in Interfaces because readiness needs them; C1-9, "a few minutes" matches the copy the app shows today.
-- Open for approval: C1-5, whether the step should warn when the Aware folder differs from the connected folder. The spec says no warning.
+- Closed by approval of the text as written: C1-5, whether the step should warn when the Aware folder differs from the connected folder. The spec says no warning, and the approved text keeps that.
+- Approval (2026-12-07): the user said "approve the onboarding spec". Status set to approved 2026-12-07.

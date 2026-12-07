@@ -12,7 +12,7 @@ swift build --package-path app        # debug build, enough for the tests
 scripts/make-cert.sh                  # once: stable code signature (see below)
 scripts/build-app.sh && open "build/Ionian Flow.app"   # release build, signed .app in build/
 ```
-`build-app.sh` maps the checkout path out of the binary (`-file-prefix-map`), signs the Span dylib and the app with the same identity, and fails when any file in the bundle contains `$HOME` or `/Users/`.
+`build-app.sh` maps the checkout path out of the binary (`-file-prefix-map`), signs the Span dylib and the app with the same identity, and fails when any file in the bundle contains the checkout root, `$HOME` or `/Users/`. `-file-prefix-map` does not touch `#filePath`, so the source-tree fallbacks for fonts, chrome and `wordfreq.tsv` exist in debug builds only. A release binary run outside the bundle finds fonts and chrome nowhere; run it from the bundle, and point `IONIAN_WORDFREQ` at a table.
 
 `scripts/install.sh` runs `make-cert.sh`, `build-app.sh` and `open` for you.
 

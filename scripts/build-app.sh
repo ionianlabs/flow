@@ -6,10 +6,10 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 APP="$ROOT/build/Ionian Flow.app"
 
-# Shipped files must not carry this Mac's paths (#file, assert and __FILE__ strings, debug info). Map the checkout
+# Shipped files must not carry this Mac's paths (assert and __FILE__ strings, debug info). Map the checkout
 # root, which holds app/.build/checkouts too, to a fixed name for swiftc and for clang (C and C++ targets).
 # The resource bundle accessors SwiftPM generates in this toolchain carry no build-path fallback (they look next to
-# the app only; the compiled binary holds none of the .build/.../release/*.bundle paths), so nothing else needs mapping.
+# the app only; `#filePath` literals ignore the map, so the source-tree fallbacks compile in debug builds only; the compiled binary holds none of the .build/.../release/*.bundle paths), so nothing else needs mapping.
 MAP="$ROOT=/ionian-flow"
 swift build -c release --package-path "$ROOT/app" \
   -Xswiftc -file-prefix-map -Xswiftc "$MAP" -Xswiftc -debug-prefix-map -Xswiftc "$MAP" \
@@ -22,6 +22,9 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS"
 mkdir -p "$APP/Contents/Resources"
 cp "$ROOT/app/.build/release/IonianFlow" "$APP/Contents/MacOS/IonianFlow"
+# The linker records the absolute path of every object file (debug-map entries, one per .o) for dsymutil and
+# the debugger; no prefix map reaches them. Drop those entries; function symbols stay, so backtraces still name code.
+strip -S "$APP/Contents/MacOS/IonianFlow"
 # Swift 6.2 back-deployment library: macOS 26 has it in /usr/lib/swift, macOS 15 does not, and the binary would
 # otherwise only find it in the Xcode toolchain rpath (absent on a user's Mac). Ship it next to the binary.
 if otool -L "$APP/Contents/MacOS/IonianFlow" | grep -q "@rpath/libswiftCompatibilitySpan.dylib"; then
@@ -67,8 +70,9 @@ codesign --force "${SIGN[@]}" "$APP"
 echo "$SIGNED"
 codesign --verify --deep --strict "$APP"
 
-# Release gate: no file in the bundle may name this Mac's home folder or any /Users/ path (build paths leak who built it).
-LEAKS="$(cd "$APP" && find . -type f -print0 | xargs -0 grep -laF -e "$HOME" -e "/Users/" || true)"
+# Release gate: no file in the bundle may name the checkout, this Mac's home folder or any /Users/ path (build paths
+# leak who built it). $ROOT is checked on its own so a checkout outside /Users/ and $HOME is caught too.
+LEAKS="$(cd "$APP" && find . -type f -print0 | xargs -0 grep -laF -e "$ROOT" -e "$HOME" -e "/Users/" || true)"
 if [ -n "$LEAKS" ]; then
   echo "error: build-machine paths found in the bundle:" >&2
   echo "$LEAKS" >&2

@@ -80,9 +80,18 @@ struct OnboardingView: View {
     private func act(_ link: BrainStepModel.Link) {
         switch link {
         case .useAnotherFolder: brain.showOthers()
-        case .chooseFolder: if let url = pickVaultFolder(.notes) { brain.select(url, picked: true) }
-        case .chooseYourBrain: if let url = pickVaultFolder(.brain) { brain.select(url, picked: true) }
+        case .chooseFolder: if let url = pickVaultFolder(.notes) { brain.pick(url, mustBeBrain: false) }
+        case .chooseYourBrain: if let url = pickVaultFolder(.brain) { brain.pick(url, mustBeBrain: true) }
         case .getBrain: if let url = link.url { NSWorkspace.shared.open(url) }
+        }
+    }
+
+    private func act(_ button: BrainStepModel.NoticeButton) {
+        switch button {
+        case .useAsNotesFolder: brain.useAsNotesFolder()
+        case .pickAgain:
+            brain.pickAgain()
+            act(.chooseYourBrain)
         }
     }
 
@@ -108,7 +117,7 @@ struct OnboardingView: View {
                 case 1: PermissionsStep(model: model)
                 case 2: ShortcutStep(applyShortcuts: applyShortcuts)
                 case 3:
-                    BrainStep(model: brain.model, select: { brain.select($0) }, act: act)
+                    BrainStep(model: brain.model, select: { brain.select($0) }, act: act, actOnNotice: act)
                 case 4: ModelsStep(models: models)
                 default: TryStep(model: model, back: { step = previous(step) })
                 }
@@ -334,6 +343,7 @@ private struct BrainStep: View {
     let model: BrainStepModel
     var select: (URL) -> Void
     var act: (BrainStepModel.Link) -> Void
+    var actOnNotice: (BrainStepModel.NoticeButton) -> Void
 
     var body: some View {
         StepPage(title: Text("Teach it your words."), lead: model.lead) {
@@ -351,7 +361,7 @@ private struct BrainStep: View {
                         }
                         Hairline()
                     }
-                    HStack {
+                    HStack(spacing: Space.s5) {
                         ForEach(model.links, id: \.self) { link in
                             Button(link.title) { act(link) }.buttonStyle(.monoLink)
                         }
@@ -363,6 +373,11 @@ private struct BrainStep: View {
                 if let notice = model.notice {
                     Text(notice.text).ionianText(IonianType.small).foregroundStyle(Color.ink)
                         .fixedSize(horizontal: false, vertical: true)
+                    HStack(spacing: Space.s4) {
+                        ForEach(notice.buttons, id: \.self) { button in
+                            Button(button.title) { actOnNotice(button) }.buttonStyle(.monoLink)
+                        }
+                    }
                 } else {
                     ForEach(model.lines, id: \.self) { line in
                         Text(line).ionianText(IonianType.small).foregroundStyle(Color.ink)

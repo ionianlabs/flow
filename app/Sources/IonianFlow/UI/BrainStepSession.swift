@@ -4,6 +4,7 @@ import Foundation
 struct BrainStepState: Equatable {
     var selected: URL?
     var picked: URL?
+    var pendingPick: URL?
     var expanded = false
     var unreadable = false
 }
@@ -43,7 +44,7 @@ final class BrainStepSession: ObservableObject {
     var model: BrainStepModel {
         BrainStepModel.make(BrainStepInput(
             home: home, foundBrain: context.foundBrain, knownVaults: context.knownVaults, connected: context.connected,
-            selected: state.selected, picked: state.picked, unreadable: state.unreadable, expanded: state.expanded, isBrain: isBrain))
+            selected: state.selected, picked: state.picked, pendingPick: state.pendingPick, unreadable: state.unreadable, expanded: state.expanded, isBrain: isBrain))
     }
 
     /// Choosing a row or a picked folder. A list that was open stays open, and a notice goes.
@@ -52,13 +53,34 @@ final class BrainStepSession: ObservableObject {
         state.selected = url
         if picked { state.picked = url }
         state.unreadable = false
+        state.pendingPick = nil
     }
+
+    /// A folder from a picker. A pick for the brain that is not a brain waits for the user's choice.
+    func pick(_ url: URL, mustBeBrain: Bool) {
+        if mustBeBrain && !isBrain(url) {
+            state.pendingPick = url
+            state.unreadable = false
+        } else {
+            select(url, picked: true)
+        }
+    }
+
+    func useAsNotesFolder() {
+        guard let url = state.pendingPick else { return }
+        select(url, picked: true)
+    }
+
+    func pickAgain() { state.pendingPick = nil }
 
     func showOthers() { state.expanded = true }
 
     func connectFailed() { state.unreadable = true }
 
-    func clearNotice() { state.unreadable = false }
+    func clearNotice() {
+        state.unreadable = false
+        state.pendingPick = nil
+    }
 
     func didConnect(_ url: URL) { context.connected = url }
 

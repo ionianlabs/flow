@@ -45,7 +45,7 @@ import SwiftUI
         "settings-dictation": Surface(size: CGSize(width: 820, height: 640), make: { AnyView(mainViewForRender(page: .dictation)) }),
         "settings-transcription": Surface(size: CGSize(width: 820, height: 640), make: { AnyView(mainViewForRender(page: .transcription)) }),
         "onboarding-0": onboarding(0), "onboarding-1": onboarding(1), "onboarding-2": onboarding(2),
-        "onboarding-3": onboarding(3, brain: .found), "onboarding-3-nobrain": onboarding(3, brain: .noBrain),
+        "onboarding-3": onboarding(3, brain: .found), "onboarding-3-nobrain": onboarding(3, brain: .noBrain), "onboarding-3-notbrain": onboarding(3, brain: .notBrain),
         "onboarding-3-expanded": onboarding(3, brain: .expanded), "onboarding-3-picked": onboarding(3, brain: .picked),
         "onboarding-3-plain": onboarding(3, brain: .plain), "onboarding-3-connected-plain": onboarding(3, brain: .connectedPlain),
         "onboarding-3-connected-brain": onboarding(3, brain: .connectedBrain), "onboarding-3-unreadable": onboarding(3, brain: .unreadable),
@@ -132,7 +132,7 @@ import SwiftUI
     enum ModelsState { case idle, downloading, error, skipped, done }
 
     /// The states of the "Your brain" step, on made-up folders under a made-up home.
-    enum BrainRender { case found, noBrain, expanded, picked, plain, connectedPlain, connectedBrain, unreadable }
+    enum BrainRender { case found, noBrain, notBrain, expanded, picked, plain, connectedPlain, connectedBrain, unreadable }
 
     private static func onboarding(_ step: Int, models state: ModelsState = .done, brain: BrainRender = .found) -> Surface {
         Surface(size: OnboardingWindow.size, make: {
@@ -151,6 +151,7 @@ import SwiftUI
             switch brain {
             case .found: break
             case .noBrain: found = nil
+            case .notBrain: found = nil; start.pendingPick = ideas
             case .expanded: start.expanded = true
             case .picked: start = BrainStepState(selected: teamBrain, picked: teamBrain, expanded: true)
             case .plain: start = BrainStepState(selected: ideas, picked: ideas, expanded: true)

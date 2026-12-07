@@ -19,9 +19,9 @@ extension IonianFlowTests {
     static let plainLine = "Words are learned from this folder. Aware needs an Ionian Brain."
 
     static func input(found: URL? = brain, vaults: [VaultSweeper.Vault] = [], connected: URL? = nil, selected: URL? = nil,
-                      picked: URL? = nil, unreadable: Bool = false, expanded: Bool = false,
+                      picked: URL? = nil, pending: URL? = nil, unreadable: Bool = false, expanded: Bool = false,
                       brains: [URL] = [brain, work], asked: Asked = Asked()) -> BrainStepInput {
-        BrainStepInput(home: home, foundBrain: found, knownVaults: vaults, connected: connected, selected: selected, picked: picked,
+        BrainStepInput(home: home, foundBrain: found, knownVaults: vaults, connected: connected, selected: selected, picked: picked, pendingPick: pending,
                        unreadable: unreadable, expanded: expanded, isBrain: { asked.urls.append($0); return brains.contains($0) })
     }
 
@@ -233,6 +233,29 @@ extension IonianFlowTests {
         #expect(t.title == "Choose a folder")
         #expect(t.message == "Pick a folder of Markdown notes. Ionian Flow only reads it.")
         #expect(t.prompt == "Choose")
+    }
+
+    @Test func f3_1_aPickThatIsNotABrainShowsTheNoticeAndKeepsTheSelection() {
+        let m = BrainStepModel.make(Self.input(found: nil, vaults: Self.vaults, pending: Self.ideas))
+        #expect(m.notice == .init(text: "This folder does not look like an Ionian Brain.", buttons: [.useAsNotesFolder, .pickAgain]))
+        #expect(m.notice?.buttons.map(\.title) == ["Use as notes folder", "Pick again"])
+        #expect(m.rows.isEmpty)
+        #expect(m.primaryTitle == "Skip")
+        #expect(m.lines.isEmpty)
+    }
+
+    @Test func f3_1_theSelectionFromBeforeThePickStays() {
+        let m = BrainStepModel.make(Self.input(found: nil, selected: Self.work, picked: Self.work, pending: Self.ideas))
+        #expect(m.rows.map(\.title) == ["work"])
+        #expect(m.rows.first?.selected == true)
+        #expect(m.primaryAction == .connect(Self.work))
+    }
+
+    @Test func f3_buttonsAndRowsOfTheNoticeNeverConnect() {
+        var connected = 0
+        let m = BrainStepModel.make(Self.input(found: nil, pending: Self.ideas))
+        _ = BrainStepModel.perform(m.primaryAction, isReadable: { _ in true }, connectVault: { _ in connected += 1 }, goNext: {})
+        #expect(connected == 0)
     }
 
     @Test func f1_3_connectConnectsOnceThenGoesNext() {

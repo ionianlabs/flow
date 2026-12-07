@@ -83,5 +83,70 @@ extension IonianFlowTests {
         s.clearNotice()
         #expect(s.model.notice == nil)
     }
+
+    var noBrain: BrainStepSession.Context { .init(foundBrain: nil, knownVaults: [], connected: nil) }
+
+    @Test func f2_4_aPickedBrainIsSelectedAtOnce() {
+        let s = session(Disk(noBrain))
+        s.pick(M.work, mustBeBrain: true)
+        #expect(s.model.rows == [.init(url: M.work, title: "work", detail: "~/Notes/work", badge: nil, selected: true)])
+        #expect(s.model.notice == nil)
+    }
+
+    @Test func f3_1_aPickThatIsNotABrainWaitsAndChangesNoRow() {
+        let s = session(Disk(noBrain))
+        s.pick(M.ideas, mustBeBrain: true)
+        #expect(s.model.notice?.buttons == [.useAsNotesFolder, .pickAgain])
+        #expect(s.model.rows.isEmpty)
+        #expect(s.model.primaryTitle == "Skip")
+    }
+
+    @Test func f1_14_chooseAFolderTakesANonBrainAtOnce() {
+        let s = session(Disk(noBrain))
+        s.pick(M.ideas, mustBeBrain: false)
+        #expect(s.model.notice == nil)
+        #expect(s.model.rows.map(\.title) == ["ideas"])
+        #expect(s.model.primaryTitle == "Connect")
+    }
+
+    @Test func f3_2_useAsNotesFolderMakesItASelectedRow() {
+        let s = session(Disk(noBrain))
+        s.pick(M.ideas, mustBeBrain: true)
+        s.useAsNotesFolder()
+        #expect(s.model.notice == nil)
+        #expect(s.model.rows == [.init(url: M.ideas, title: "ideas", detail: "~/Notes/ideas", badge: nil, selected: true)])
+        #expect(s.model.lines == [M.plainLine])
+        #expect(s.model.primaryTitle == "Connect")
+        #expect(s.model.primaryAction == .connect(M.ideas))
+    }
+
+    @Test func f3_3_pickAgainDropsTheEarlierPick() {
+        let s = session(Disk(noBrain))
+        s.pick(M.ideas, mustBeBrain: true)
+        s.pickAgain()
+        #expect(s.model.notice == nil)
+        #expect(s.state.pendingPick == nil)
+        #expect(s.state.picked == nil)
+    }
+
+    @Test func f3_theNoticeClearsOnTheNextSelectionPickOrBack() {
+        let s = session(Disk(.init(foundBrain: nil, knownVaults: M.vaults, connected: nil)))
+        s.pick(M.ideas, mustBeBrain: true)
+        s.select(M.notes)
+        #expect(s.model.notice == nil)
+        s.pick(M.ideas, mustBeBrain: true)
+        s.pick(M.work, mustBeBrain: true)
+        #expect(s.model.notice == nil)
+        s.pick(M.ideas, mustBeBrain: true)
+        s.clearNotice()
+        #expect(s.model.notice == nil)
+    }
+
+    @Test func f3_aNewNotBrainPickClearsTheUnreadableNotice() {
+        let s = session(Disk(noBrain))
+        s.connectFailed()
+        s.pick(M.ideas, mustBeBrain: true)
+        #expect(s.model.notice?.buttons == [.useAsNotesFolder, .pickAgain])
+    }
 }
 }

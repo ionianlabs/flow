@@ -8,6 +8,7 @@ struct BrainStepInput {
     var connected: URL?
     var selected: URL?
     var picked: URL?
+    var pendingPick: URL?
     var unreadable: Bool
     var expanded: Bool
     var isBrain: (URL) -> Bool
@@ -47,8 +48,17 @@ struct BrainStepModel {
         var url: URL? { self == .getBrain ? AwareApp.getBrainURL : nil }
     }
 
+    /// A button inside a notice. The view acts on the case.
+    enum NoticeButton: Hashable {
+        case useAsNotesFolder
+        case pickAgain
+
+        var title: String { self == .useAsNotesFolder ? "Use as notes folder" : "Pick again" }
+    }
+
     struct Notice: Equatable {
         let text: String
+        var buttons: [NoticeButton] = []
     }
 
     var rows: [Row] = []
@@ -69,6 +79,7 @@ struct BrainStepModel {
     static let generalLead = "Optional. Ionian Flow learns the names and terms in your notes. The notes are only read. Nothing leaves your Mac."
     static let awareLine = "Aware can propose to-dos from your meetings. You switch it on later, on its own page."
     static let plainLine = "Words are learned from this folder. Aware needs an Ionian Brain."
+    static let notBrainText = "This folder does not look like an Ionian Brain."
     static let unreadableText = "Ionian Flow cannot read this folder."
 
     private static func same(_ a: URL?, _ b: URL?) -> Bool {
@@ -104,7 +115,9 @@ struct BrainStepModel {
         let noBrainRow = !rows.contains { input.isBrain($0.url) }
         model.links = (noBrainRow ? [.chooseYourBrain, .getBrain] : []) + [expanded ? .chooseFolder : .useAnotherFolder]
 
-        if input.unreadable {
+        if input.pendingPick != nil {
+            model.notice = Notice(text: notBrainText, buttons: [.useAsNotesFolder, .pickAgain])
+        } else if input.unreadable {
             model.notice = Notice(text: unreadableText)
         } else if let effective {
             if same(effective, input.connected), let connected = input.connected {

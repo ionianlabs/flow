@@ -1,0 +1,16 @@
+# Ionian Harness config: turns on the commit gate and the hand-off gate in this repo.
+# The time limit sits below the hook's own 180 s, so a cold build blocks the commit instead of slipping past the gate.
+# After a blocked cold build: run the command once by hand, then commit again.
+[test]
+unit = "perl -e 'alarm 170; exec @ARGV' swift test --package-path app"
+full = "swift test --package-path app"
+dir  = "app/Tests"
+
+[security]
+secrets = "gitleaks git --pre-commit --staged --redact --no-banner"
+
+[gate]
+require_tests = true
+
+[limits]
+unit_seconds = 30

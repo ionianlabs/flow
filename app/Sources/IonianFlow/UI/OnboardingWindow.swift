@@ -57,12 +57,24 @@ struct OnboardingView: View {
     var pickVaultFolder: () -> URL?
     var onDone: () -> Void
     var knownVaults: [VaultSweeper.Vault]
+    var foundBrain: URL?
+    var home: URL
+    var isBrain: (URL) -> Bool
+    var isReadable: (URL) -> Bool
     @State private var step: Int
     @State private var vault: URL?
+    @State private var brainState: BrainStepState
 
     init(model: AppModel, models: ModelSetupModel = .shared, step: Int, applyShortcuts: @escaping () -> Void, connectVault: @escaping (URL) -> Void,
          pickVaultFolder: @escaping () -> URL?, onDone: @escaping () -> Void,
-         knownVaults: [VaultSweeper.Vault] = VaultSweeper.knownVaults(), vault: URL? = Settings.vault) {
+         knownVaults: [VaultSweeper.Vault] = VaultSweeper.knownVaults(), vault: URL? = Settings.vault,
+         foundBrain: URL? = BrainLocator.find(vault: nil, environment: ProcessInfo.processInfo.environment,
+                                              home: FileManager.default.homeDirectoryForCurrentUser, testDir: Settings.testDir),
+         isBrain: @escaping (URL) -> Bool = BrainLines.isBrain,
+         isReadable: @escaping (URL) -> Bool = { FileManager.default.isReadableFile(atPath: $0.path) },
+         home: URL = FileManager.default.homeDirectoryForCurrentUser,
+         brainState: BrainStepState = BrainStepState()) {
+        self.home = home
         self.model = model
         self.models = models
         self.applyShortcuts = applyShortcuts
@@ -72,12 +84,39 @@ struct OnboardingView: View {
         self.knownVaults = knownVaults
         _step = State(initialValue: step)
         _vault = State(initialValue: vault)
+        self.foundBrain = foundBrain
+        self.isBrain = isBrain
+        self.isReadable = isReadable
+        _brainState = State(initialValue: brainState)
     }
+
+    private var brainModel: BrainStepModel {
+        BrainStepModel.make(BrainStepInput(
+            home: home, foundBrain: foundBrain, knownVaults: knownVaults, connected: vault,
+            selected: brainState.selected, picked: brainState.picked, unreadable: brainState.unreadable, expanded: brainState.expanded,
+            isBrain: isBrain))
+    }
+
+    private func selectBrainFolder(_ url: URL, picked: Bool = false) {
+        brainState.expanded = brainModel.isExpanded
+        brainState.selected = url
+        if picked { brainState.picked = url }
+        brainState.unreadable = false
+    }
+
+    private func primaryPressed() {
+        if step == Self.brainStep {
+            let done = BrainStepModel.perform(brainModel.primaryAction, isReadable: isReadable,
+                                              connectVault: { connectVault($0); vault = $0 }, goNext: { step = next(step) })
+            if !done { brainState.unreadable = true }
+        } else if step == steps.count - 1 { onDone() } else { step = next(step) }
+    }
+    static let brainStep = 3
     static let modelsStep = 4
     /// The models step is skipped when everything is on disk already (existing users).
     private func next(_ s: Int) -> Int { s + 1 == Self.modelsStep && models.allInstalled ? s + 2 : s + 1 }
     private func previous(_ s: Int) -> Int { s - 1 == Self.modelsStep && models.allInstalled ? s - 2 : s - 1 }
-    private let steps = ["Welcome", "Permissions", "Shortcut", "Your words", "Models", "Try it"]
+    private let steps = ["Welcome", "Permissions", "Shortcut", "Your brain", "Models", "Try it"]
 
     var body: some View {
         VStack(spacing: 0) {
@@ -86,7 +125,10 @@ struct OnboardingView: View {
                 case 0: WelcomeStep()
                 case 1: PermissionsStep(model: model)
                 case 2: ShortcutStep(applyShortcuts: applyShortcuts)
-                case 3: VaultStep(connected: $vault, known: knownVaults, connectVault: connectVault, pickVaultFolder: pickVaultFolder)
+                case 3:
+                    BrainStep(model: brainModel, select: { selectBrainFolder($0) },
+                              showOthers: { brainState.expanded = true },
+                              chooseFolder: { if let url = pickVaultFolder() { selectBrainFolder(url, picked: true) } })
                 case 4: ModelsStep(models: models)
                 default: TryStep(model: model, back: { step = previous(step) })
                 }
@@ -96,9 +138,10 @@ struct OnboardingView: View {
             HStack(spacing: Space.s3) {
                 MonoLabel("\(step + 1) / \(steps.count) · \(steps[step])")
                 Spacer()
-                if step > 0 { Button("‹ Back") { step = previous(step) }.buttonStyle(.monoLink) }
-                Button(step == steps.count - 1 ? "Done" : step == 0 ? "Start setup" : step == 3 && vault == nil ? "Skip" : "Continue") {
-                    if step == steps.count - 1 { onDone() } else { step = next(step) }
+                if step > 0 { Button("‹ Back") { brainState.unreadable = false; step = previous(step) }.buttonStyle(.monoLink) }
+                if step == Self.brainStep && brainModel.showsSkip { Button("Skip") { step = next(step) }.buttonStyle(.monoLink) }
+                Button(step == steps.count - 1 ? "Done" : step == 0 ? "Start setup" : step == Self.brainStep ? brainModel.primaryTitle : "Continue") {
+                    primaryPressed()
                 }
                 .keyboardShortcut(.defaultAction)
                 .disabled(step == Self.modelsStep && !models.canContinue)
@@ -305,56 +348,62 @@ private struct ShortcutStep: View {
     }
 }
 
-/// Optional: an Obsidian vault (or any Markdown folder) to learn names and acronyms from.
-private struct VaultStep: View {
-    @Binding var connected: URL?
-    let known: [VaultSweeper.Vault]
-    var connectVault: (URL) -> Void
-    var pickVaultFolder: () -> URL?
+/// Optional: the Ionian Brain, or any folder of Markdown notes, to learn names and terms from. All text and choices come from `BrainStepModel`.
+private struct BrainStep: View {
+    let model: BrainStepModel
+    var select: (URL) -> Void
+    var showOthers: () -> Void
+    var chooseFolder: () -> Void
 
     var body: some View {
-        StepPage(title: Text("Teach it your words."),
-                 lead: "Optional. Connect an Obsidian vault and Ionian Flow learns the names and terms in your notes. "
-                    + "The vault is only read. Nothing leaves your Mac.") {
+        StepPage(title: Text("Teach it your words."), lead: model.lead) {
             VStack(alignment: .leading, spacing: Space.s4) {
                 VStack(spacing: 0) {
                     Hairline()
-                    ForEach(known, id: \.self) { v in
-                        ChoiceRow(selected: connected == v.url, action: { connect(v.url) }) {
-                            Text(v.name).ionianText(IonianType.small, weight: connected == v.url ? 600 : 400)
-                                .foregroundStyle(connected == v.url ? Color.ink : Color.muted)
+                    ForEach(model.rows, id: \.url) { row in
+                        ChoiceRow(selected: row.selected, action: { select(row.url) }) {
+                            HStack(spacing: Space.s3) {
+                                Text(row.title).ionianText(IonianType.small, weight: row.selected ? 600 : 400)
+                                    .foregroundStyle(row.selected ? Color.ink : Color.muted)
+                                if let badge = row.badge { MonoLabel(badge) }
+                                Spacer(minLength: Space.s3)
+                                Text(row.detail).ionianText(IonianType.small).foregroundStyle(Color.muted)
+                                    .lineLimit(1).truncationMode(.middle)
+                                    .padding(.trailing, Space.s4)
+                            }
+                            .layoutPriority(1)  // takes the row's width, so the path sits at the right edge
                         }
                         Hairline()
                     }
                     HStack {
-                        Button(known.isEmpty ? "Choose a folder ›" : "Another folder ›") {
-                            if let url = pickVaultFolder() { connect(url) }
+                        ForEach(model.links, id: \.self) { link in
+                            Button(link) { link == "Use another folder ›" ? showOthers() : chooseFolder() }.buttonStyle(.monoLink)
                         }
-                        .buttonStyle(.monoLink)
                         Spacer()
                     }
                     .padding(.leading, Space.s4).frame(height: 48)
                     Hairline()
                 }
-                if let connected {
-                    Text("Connected to \(VaultSweeper.name(of: connected)). The first scan runs in the background "
-                         + "and can take a few minutes.")
-                        .ionianText(IonianType.small).foregroundStyle(Color.ink)
+                if let notice = model.notice {
+                    Text(notice.text).ionianText(IonianType.small).foregroundStyle(Color.ink)
                         .fixedSize(horizontal: false, vertical: true)
                 } else {
-                    Text("Skip this without Obsidian. Any folder of Markdown notes works too, now or later.")
-                        .ionianText(IonianType.small).foregroundStyle(Color.muted)
-                        .fixedSize(horizontal: false, vertical: true)
+                    ForEach(model.lines, id: \.self) { line in
+                        Text(line).ionianText(IonianType.small).foregroundStyle(Color.ink)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
             }
         }
     }
+}
 
-    private func connect(_ url: URL) {
-        guard url != connected else { return }
-        connectVault(url)
-        connected = url
-    }
+/// What the user has done at the step so far. Renders start from a chosen state, the app from an empty one.
+struct BrainStepState: Equatable {
+    var selected: URL?
+    var picked: URL?
+    var expanded = false
+    var unreadable = false
 }
 
 private struct TryStep: View {

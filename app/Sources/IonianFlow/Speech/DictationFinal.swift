@@ -71,7 +71,16 @@ final class ParakeetFinalizer: UtteranceFinalizer, @unchecked Sendable {
         let mtime = modified()
         guard needsRebuild(mtime) else { return }
         let markdown = (try? String(contentsOf: vocabularyURL, encoding: .utf8)) ?? ""
-        let parsed = VocabularyParser.parse(markdown)
+        let (newSession, norm, list) = try await build(VocabularyParser.parse(markdown), ctc: ctc)
+        store(newSession, norm, list, mtime)
+    }
+
+    /// The vocabulary a plain term list stands for: parsed like a Vocabulary.md of "## Terms" (trim, drop empty, dedupe).
+    static func parsedVocabulary(terms: [String]) -> ParsedVocabulary {
+        VocabularyParser.parse("## Terms\n" + terms.map { "- \($0)" }.joined(separator: "\n"))
+    }
+
+    private func build(_ parsed: ParsedVocabulary, ctc: CtcModels) async throws -> (VocabularyBoostingSession?, VocabNormalizer?, [String]) {
         var newSession: VocabularyBoostingSession?
         var seen = Set<String>(), list: [String] = []
         for t in parsed.terms where seen.insert(t.text).inserted { list.append(t.text) }
@@ -79,30 +88,15 @@ final class ParakeetFinalizer: UtteranceFinalizer, @unchecked Sendable {
             let context = CustomVocabularyContext(terms: list.map { CustomVocabularyTerm(text: $0) })
             newSession = try await VocabularyBoostingSession(vocabulary: context, ctcModels: ctc, thresholds: .init())
         }
-        let norm = parsed.terms.isEmpty ? nil : VocabNormalizer(parsed, frequency: frequency)
-        store(newSession, norm, list, mtime)
-    }
-
-    /// The vocabulary a plain term list stands for (deduplicated, in order), as if it were a Vocabulary.md of "## Terms".
-    static func parsedVocabulary(terms: [String]) -> ParsedVocabulary {
-        var out = ParsedVocabulary(), seen = Set<String>()
-        for t in terms where seen.insert(t).inserted {
-            out.terms.append(VocabTerm(text: t, category: "Terms", isVault: false, aliases: [], line: 0))
-        }
-        return out
+        return (newSession, parsed.terms.isEmpty ? nil : VocabNormalizer(parsed, frequency: frequency), list)
     }
 
     /// Benchmark use: replace the vocabulary with `terms` held in memory (empty: no vocabulary). Models stay loaded.
+    /// Invariant: this finalizer's vocabulary file must not exist (builtFrom nil == modified() nil), or refreshVocabulary
+    /// would replace the injected terms at the next finalize.
     func setTerms(_ terms: [String]) async throws {
-        let ctc = try await hub.parakeet().ctc
-        let parsed = Self.parsedVocabulary(terms: terms)
-        let list = parsed.terms.map(\.text)
-        var newSession: VocabularyBoostingSession?
-        if !list.isEmpty {
-            let context = CustomVocabularyContext(terms: list.map { CustomVocabularyTerm(text: $0) })
-            newSession = try await VocabularyBoostingSession(vocabulary: context, ctcModels: ctc, thresholds: .init())
-        }
-        store(newSession, list.isEmpty ? nil : VocabNormalizer(parsed, frequency: frequency), list, modified())
+        let (session, norm, list) = try await build(Self.parsedVocabulary(terms: terms), ctc: try await hub.parakeet().ctc)
+        store(session, norm, list, nil)
     }
 
     private func needsRebuild(_ mtime: Date?) -> Bool {
@@ -184,12 +178,10 @@ extension DictationFinal {
     private struct VocabHyp: Encodable { let id: String; let text: String }
     private struct DictHyp: Encodable { let id: String; let raw: String; let text: String; let lang: String; let ms: Int }
 
-    private static func clips(_ url: URL) throws -> [Clip] {
+    static func clips(_ url: URL) throws -> [Clip] {
         try String(contentsOf: url, encoding: .utf8).split(separator: "\n")
             .map { try JSONDecoder().decode(Clip.self, from: Data($0.utf8)) }
     }
-
-    static func biasClips(_ url: URL) throws -> [Clip] { try clips(url) }
 
     /// Terms for one clip; empty means transcribe without a vocabulary.
     static func biasTerms(_ c: Clip) -> [String] { c.terms ?? [] }
@@ -256,21 +248,26 @@ extension DictationFinal {
             try data.write(to: out.appendingPathComponent("hyp-app-dictation-final.jsonl"))
         case "biaslist" where a.count >= 3:
             let manifest = URL(fileURLWithPath: a[1]), out = URL(fileURLWithPath: a[2])
-            var list = try biasClips(manifest)
-            if let i = a.firstIndex(of: "--limit"), i + 1 < a.count, let k = Int(a[i + 1]) { list = Array(list.prefix(max(0, k))) }
+            var list = try clips(manifest)
+            if let i = a.firstIndex(of: "--limit") {
+                if i + 1 < a.count, let k = Int(a[i + 1]), k >= 0 { list = Array(list.prefix(k)) }
+                else { FileHandle.standardError.write(Data("warning: bad --limit value, processing all clips\n".utf8)) }
+            }
             let f = finalizer("/nonexistent/Vocabulary.md")
             try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
-            var data = Data()
+            let file = out.appendingPathComponent("hyp-biaslist.jsonl")
+            FileManager.default.createFile(atPath: file.path, contents: nil)  // truncate; lines are appended as produced
+            let handle = try FileHandle(forWritingTo: file)
+            defer { try? handle.close() }
             for (i, c) in list.enumerated() {
                 let x = try conv.resampleAudioFile(biasWav(c, manifest: manifest))
                 try await f.setTerms(biasTerms(c))  // not timed: the app builds its vocabulary ahead of the utterance
                 let t = Date()
                 let text = await f.finalize(pcm: x, lang: c.lang)
                 let ms = Int(Date().timeIntervalSince(t) * 1000)
-                data += try enc.encode(BiasHyp(id: c.id, text: text, ms: ms)) + nl
+                try handle.write(contentsOf: try enc.encode(BiasHyp(id: c.id, text: text, ms: ms)) + nl)
                 if (i + 1) % 100 == 0 { print(i + 1, "/", list.count) }
             }
-            try data.write(to: out.appendingPathComponent("hyp-biaslist.jsonl"))
         case "latency" where a.count >= 3:
             let manifest = URL(fileURLWithPath: a[1])
             let trials = a.count > 3 ? Int(a[3]) ?? 8 : 8

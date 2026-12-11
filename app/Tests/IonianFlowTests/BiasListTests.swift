@@ -20,7 +20,7 @@ extension IonianFlowTests {
             #"{"id":"b","dataset":"ls","lang":"en","wav":"x/b.wav","ref":"hello"}"#,
             #"{"id":"c","dataset":"ls","lang":"en","wav":"c.wav","ref":"hello","terms":[]}"#,
         ])
-        let clips = try DictationFinal.biasClips(url)
+        let clips = try DictationFinal.clips(url)
         #expect(clips.map(\.id) == ["a", "b", "c"])
         #expect(DictationFinal.biasTerms(clips[0]) == ["Zorbex", "Quillnet"])
         #expect(DictationFinal.biasTerms(clips[1]).isEmpty, "missing terms mean no vocabulary")
@@ -29,8 +29,15 @@ extension IonianFlowTests {
 
     @Test func wavIsRelativeToManifestFolder() throws {
         let url = try manifest([#"{"id":"a","wav":"sub/a.wav"}"#])
-        let clip = try DictationFinal.biasClips(url)[0]
+        let clip = try DictationFinal.clips(url)[0]
         #expect(DictationFinal.biasWav(clip, manifest: url) == url.deletingLastPathComponent().appendingPathComponent("sub/a.wav"))
+    }
+
+    @Test func vocabularyMatchesVocabularyFile() {
+        let terms = ["Zorbex", " zorbex ", "", "Quillnet", "QUILLNET", "warrenton's"]
+        let md = "## Terms\n- Zorbex\n-  zorbex \n- \n- Quillnet\n- QUILLNET\n- warrenton's"
+        #expect(ParakeetFinalizer.parsedVocabulary(terms: terms).terms.map(\.text) == VocabularyParser.parse(md).terms.map(\.text))
+        #expect(ParakeetFinalizer.parsedVocabulary(terms: terms).terms.map(\.text) == ["Zorbex", "Quillnet", "warrenton's"])
     }
 
     @Test func vocabularyFromTermsEqualsInput() {

@@ -83,6 +83,28 @@ final class ParakeetFinalizer: UtteranceFinalizer, @unchecked Sendable {
         store(newSession, norm, list, mtime)
     }
 
+    /// The vocabulary a plain term list stands for (deduplicated, in order), as if it were a Vocabulary.md of "## Terms".
+    static func parsedVocabulary(terms: [String]) -> ParsedVocabulary {
+        var out = ParsedVocabulary(), seen = Set<String>()
+        for t in terms where seen.insert(t).inserted {
+            out.terms.append(VocabTerm(text: t, category: "Terms", isVault: false, aliases: [], line: 0))
+        }
+        return out
+    }
+
+    /// Benchmark use: replace the vocabulary with `terms` held in memory (empty: no vocabulary). Models stay loaded.
+    func setTerms(_ terms: [String]) async throws {
+        let ctc = try await hub.parakeet().ctc
+        let parsed = Self.parsedVocabulary(terms: terms)
+        let list = parsed.terms.map(\.text)
+        var newSession: VocabularyBoostingSession?
+        if !list.isEmpty {
+            let context = CustomVocabularyContext(terms: list.map { CustomVocabularyTerm(text: $0) })
+            newSession = try await VocabularyBoostingSession(vocabulary: context, ctcModels: ctc, thresholds: .init())
+        }
+        store(newSession, list.isEmpty ? nil : VocabNormalizer(parsed, frequency: frequency), list, modified())
+    }
+
     private func needsRebuild(_ mtime: Date?) -> Bool {
         lock.withLock { stale || mtime != builtFrom }
     }
@@ -157,7 +179,8 @@ enum DictationFinal {
 // MARK: test CLI
 
 extension DictationFinal {
-    private struct Clip: Decodable { let id: String; let wav: String; let lang: String?; let dataset: String? }
+    struct Clip: Decodable { let id: String; let wav: String; let lang: String?; let dataset: String?; let terms: [String]? }
+    private struct BiasHyp: Encodable { let id: String; let text: String; let ms: Int }
     private struct VocabHyp: Encodable { let id: String; let text: String }
     private struct DictHyp: Encodable { let id: String; let raw: String; let text: String; let lang: String; let ms: Int }
 
@@ -166,10 +189,18 @@ extension DictationFinal {
             .map { try JSONDecoder().decode(Clip.self, from: Data($0.utf8)) }
     }
 
+    static func biasClips(_ url: URL) throws -> [Clip] { try clips(url) }
+
+    /// Terms for one clip; empty means transcribe without a vocabulary.
+    static func biasTerms(_ c: Clip) -> [String] { c.terms ?? [] }
+
+    static func biasWav(_ c: Clip, manifest: URL) -> URL { manifest.deletingLastPathComponent().appendingPathComponent(c.wav) }
+
     private static let usage = """
     --enginetest-dictation vocab DIR                         72 vocab clips (DIR/manifest.jsonl, DIR/Vocabulary.md) -> DIR/hyp-app-dictation.jsonl
     --enginetest-dictation dict MANIFEST VOCAB.md OUTDIR [datasets]   800 clips -> OUTDIR/hyp-app-dictation-final.jsonl
     --enginetest-dictation latency MANIFEST VOCAB.md [trials]         end of audio to text at 3 s and 10 s
+    --enginetest-dictation biaslist MANIFEST OUTDIR [--limit K]       per-clip "terms" vocabulary -> OUTDIR/hyp-biaslist.jsonl
 
     """
 
@@ -223,6 +254,23 @@ extension DictationFinal {
                 if i % 50 == 0 { print(i, "/", list.count) }
             }
             try data.write(to: out.appendingPathComponent("hyp-app-dictation-final.jsonl"))
+        case "biaslist" where a.count >= 3:
+            let manifest = URL(fileURLWithPath: a[1]), out = URL(fileURLWithPath: a[2])
+            var list = try biasClips(manifest)
+            if let i = a.firstIndex(of: "--limit"), i + 1 < a.count, let k = Int(a[i + 1]) { list = Array(list.prefix(max(0, k))) }
+            let f = finalizer("/nonexistent/Vocabulary.md")
+            try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+            var data = Data()
+            for (i, c) in list.enumerated() {
+                let x = try conv.resampleAudioFile(biasWav(c, manifest: manifest))
+                try await f.setTerms(biasTerms(c))  // not timed: the app builds its vocabulary ahead of the utterance
+                let t = Date()
+                let text = await f.finalize(pcm: x, lang: c.lang)
+                let ms = Int(Date().timeIntervalSince(t) * 1000)
+                data += try enc.encode(BiasHyp(id: c.id, text: text, ms: ms)) + nl
+                if (i + 1) % 100 == 0 { print(i + 1, "/", list.count) }
+            }
+            try data.write(to: out.appendingPathComponent("hyp-biaslist.jsonl"))
         case "latency" where a.count >= 3:
             let manifest = URL(fileURLWithPath: a[1])
             let trials = a.count > 3 ? Int(a[3]) ?? 8 : 8

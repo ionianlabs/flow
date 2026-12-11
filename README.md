@@ -82,7 +82,7 @@ Open the Vocabulary page from the menu bar.
   <img src="docs/images/window-vocabulary.png" alt="The Vocabulary page with terms from a vault" width="60%">
 </picture>
 
-Connect a vault once. Flow reads your notes and picks out names, products, acronyms and jargon. It rescans when your notes change, and new terms wait for your review. It only reads your vault and never changes it. You can also add terms by hand, or edit `~/Documents/Ionian Flow/Vocabulary.md`. On the public LibriSpeech biasing benchmark, errors on listed words fall from 9.4 % to 4.0 %, and other words barely change ([method and results](docs/benchmarks/vocabulary-librispeech.md)).
+Connect a vault once. Flow reads your notes and picks out names, products, acronyms and jargon. It rescans when your notes change, and new terms wait for your review. It only reads your vault and never changes it. You can also add terms by hand, or edit `~/Documents/Ionian Flow/Vocabulary.md`. On the public LibriSpeech biasing benchmark, Flow makes 57 % fewer errors on the words in your vocabulary, and other words barely change ([method and results](docs/benchmarks/vocabulary-librispeech.md)).
 
 ## Feed your brain.
 Aware is new, and off until you turn it on, on the Aware page of the Flow window. It reads your finished meeting transcripts, and looks for to-dos, decisions and facts. A meeting is read right after it ends; one that could not be read then is picked up within about 10 minutes. It works with an [Ionian Brain](https://github.com/ionianlabs/brain) folder, which you choose on the same page, and the cleanup model.

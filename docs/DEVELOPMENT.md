@@ -112,7 +112,8 @@ On the benchmark (64 TTS clips in German and English), terms come out right
 64 % of the time instead of 36 % (53 % with the spelling fixes alone), sentences without terms don't
 get worse, and nothing is invented in silence or noise. Parakeet, which gets no decoding bonus, gets
 75 % with the spelling fixes (39 % raw). The near-miss matching was tuned on misses from this
-benchmark, so expect less on your own terms.
+benchmark, so expect less on your own terms. On real speech, see the
+[LibriSpeech biasing benchmark](benchmarks/vocabulary-librispeech.md).
 Why not retrain the model on the vocabulary? A vault has text, not audio of you saying the words; TTS
 audio would teach the model TTS voices; retraining takes hours, would have to be redone whenever your
 notes change, and can cost general accuracy. Biasing applies a change on the next dictation.

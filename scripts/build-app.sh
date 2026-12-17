@@ -12,13 +12,19 @@ APP="$ROOT/build/Ionian Flow.app"
 # the app only; `#filePath` literals ignore the map, so the source-tree fallbacks compile in debug builds only; the compiled binary holds none of the .build/.../release/*.bundle paths), so nothing else needs mapping.
 MAP="$ROOT=/ionian-flow"
 # swift build compiles mlx-swift's .metal files too; without the Metal Toolchain it fails partway with
-# unexplained errors. --check names the fix in seconds.
-"$ROOT/scripts/build-metallib.sh" --check
+# unexplained errors. --check names the fix in seconds. When xcode-select points elsewhere (command line tools) it
+# falls back to an installed Xcode and reports it as DEVELOPER_DIR=<path>; export that so swift build and the
+# rest of this script use the Xcode that was validated. (Plain assignment, so a failing --check aborts under set -e.)
+CHECK_OUT="$("$ROOT/scripts/build-metallib.sh" --check)"
+echo "$CHECK_OUT"
+CHECKED_DEV="$(printf '%s\n' "$CHECK_OUT" | sed -n 's/^DEVELOPER_DIR=//p' | tail -1)"
+if [ -n "$CHECKED_DEV" ]; then export DEVELOPER_DIR="$CHECKED_DEV"; fi
 swift build -c release --package-path "$ROOT/app" \
   -Xswiftc -file-prefix-map -Xswiftc "$MAP" -Xswiftc -debug-prefix-map -Xswiftc "$MAP" \
   -Xcc -ffile-prefix-map="$MAP" -Xcxx -ffile-prefix-map="$MAP"
 # MLX's Metal kernels, compiled from the mlx-swift sources (needs Xcode + Metal Toolchain, see build-metallib.sh).
-# Runs before the bundle is assembled so a missing compiler fails early; the package is resolved by now.
+# Builds the metallib before the bundle is assembled; the preflight above already checked the toolchain, and the
+# package is resolved by now.
 "$ROOT/scripts/build-metallib.sh"
 
 rm -rf "$APP"

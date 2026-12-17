@@ -20,7 +20,8 @@
 # Incremental: the output is skipped when it exists and its stamp (mlx-swift revision, target, Metal compiler, hash of
 # this script) is unchanged.
 #
-# Usage: build-metallib.sh [--check]   (--check only verifies license and toolchain; exit 10 = license not accepted,
+# Usage: build-metallib.sh [--check]   (--check only verifies license and toolchain, and when it had to fall back to
+#        another Xcode prints a last stdout line DEVELOPER_DIR=<path> for the caller to export; exit 10 = license not accepted,
 #        11 = Metal Toolchain missing, 1 = other)
 # Env: MLX_SWIFT_DIR = an mlx-swift checkout (default: SwiftPM's app/.build/checkouts/mlx-swift, resolved on demand).
 set -euo pipefail
@@ -40,6 +41,7 @@ if ! xcrun -sdk macosx -f metal >/dev/null 2>&1; then
   else XCODE_APP="$(ls -d /Applications/Xcode*.app 2>/dev/null | sort -V | tail -1 || true)"; fi
   if [ -n "$XCODE_APP" ] && [ -d "$XCODE_APP/Contents/Developer" ]; then
     export DEVELOPER_DIR="$XCODE_APP/Contents/Developer"
+    USED_FALLBACK=1
     echo "note: xcode-select does not point at Xcode; using DEVELOPER_DIR=$DEVELOPER_DIR"
   fi
 fi
@@ -70,7 +72,12 @@ if ! echo "$PROBE" | head -1 | grep -qi "metal"; then
   echo "       If it mentions the toolchain: xcodebuild -downloadComponent MetalToolchain" >&2
   exit "${CHECK_RC_TOOLCHAIN:-1}"
 fi
-if [ "${1:-}" = "--check" ]; then echo "Metal toolchain ok: $(echo "$PROBE" | head -1)"; exit 0; fi
+if [ "${1:-}" = "--check" ]; then
+  echo "Metal toolchain ok: $(echo "$PROBE" | head -1)"
+  # Machine-readable, only when the fallback was needed: build-app.sh exports it so swift build uses the same Xcode.
+  if [ -n "${USED_FALLBACK:-}" ]; then echo "DEVELOPER_DIR=$DEVELOPER_DIR"; fi
+  exit 0
+fi
 
 REV="$(sed -n '/"identity" : "mlx-swift"/,/}/p' "$APPPKG/Package.resolved" | sed -n 's/.*"revision" : "\([0-9a-f]*\)".*/\1/p' | head -1)"
 [ -n "$REV" ] || { echo "error: mlx-swift revision not found in app/Package.resolved" >&2; exit 1; }

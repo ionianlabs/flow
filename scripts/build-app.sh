@@ -11,6 +11,9 @@ APP="$ROOT/build/Ionian Flow.app"
 # The resource bundle accessors SwiftPM generates in this toolchain carry no build-path fallback (they look next to
 # the app only; `#filePath` literals ignore the map, so the source-tree fallbacks compile in debug builds only; the compiled binary holds none of the .build/.../release/*.bundle paths), so nothing else needs mapping.
 MAP="$ROOT=/ionian-flow"
+# swift build compiles mlx-swift's .metal files too; without the Metal Toolchain it fails partway with
+# unexplained errors. --check names the fix in seconds.
+"$ROOT/scripts/build-metallib.sh" --check
 swift build -c release --package-path "$ROOT/app" \
   -Xswiftc -file-prefix-map -Xswiftc "$MAP" -Xswiftc -debug-prefix-map -Xswiftc "$MAP" \
   -Xcc -ffile-prefix-map="$MAP" -Xcxx -ffile-prefix-map="$MAP"
